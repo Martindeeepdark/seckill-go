@@ -12,6 +12,8 @@
 
 ## 快速开始
 
+[任务监控、配置与 Jaeger 联调](docs/job-observability.md)
+
 ### 启动基础设施
 
 ```bash
