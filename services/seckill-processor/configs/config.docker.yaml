@@ -44,6 +44,7 @@ processor:
     subject: seckill.order.part_in
     post_pay_subject: seckill.post_pay
     payment_timeout_subject: seckill.payment.timeout
+    payment_timeout_retry_delay: 1s
   cache:
     detail:
       local_ttl: 2m

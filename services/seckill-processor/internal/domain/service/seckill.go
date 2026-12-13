@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"seckill-common/metrics"
+	"seckill-common/tracing"
 
 	"seckill-processor-service/internal/domain/event"
 	"seckill-processor-service/internal/domain/model"
@@ -195,7 +196,7 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 		limit = 0 // 压测：关闭限购，测 processor 纯消费天花板
 	}
 	baseOrderNo := s.idGen.NextOrderNo()
-	shardID := cmd.UserID % 4 // 分片标识：与分区表的哈希分区对应
+	shardID := cmd.UserID % 4 // 订单号兼容后缀，不代表 PostgreSQL 实际分区
 	orderNo := fmt.Sprintf("%s%d", baseOrderNo, shardID)
 	deductStart := time.Now()
 	deducted, err := s.stock.DeductStockWithLimit(ctx, cmd.ActivityNo, cmd.SKUNo, cmd.UserID, cmd.Quantity, limit, orderNo)
@@ -272,6 +273,8 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 	// 7. 发布订单创建事件
 	if s.events != nil {
 		s.events.Publish(event.TopicOrderCreated, event.OrderCreated{
+			TraceParent:    tracing.TraceParent(ctx),
+			CreatedAt:      order.CreatedAt,
 			OrderNo:        order.OrderNo,
 			UserID:         order.UserID,
 			ActivityNo:     order.ActivityNo,
@@ -335,6 +338,8 @@ func (s *SeckillService) handleDuplicateTraceID(ctx context.Context, cmd model.S
 	metrics.IncrSuccess(ctx, cmd.RunID)
 	if s.events != nil {
 		s.events.Publish(event.TopicOrderCreated, event.OrderCreated{
+			TraceParent:    tracing.TraceParent(ctx),
+			CreatedAt:      existing.CreatedAt,
 			OrderNo:        existing.OrderNo,
 			UserID:         cmd.UserID,
 			ActivityNo:     cmd.ActivityNo,

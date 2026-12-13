@@ -4,6 +4,7 @@ package interceptor
 import (
 	"context"
 
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
@@ -15,7 +16,7 @@ import (
 func TraceUnaryServerInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		ctx, traceID := contextFromIncomingMetadata(ctx)
-		ctx, span, _ := tracing.StartSpan(ctx, "gRPC "+info.FullMethod, traceID)
+		ctx, span, _ := tracing.StartSpan(ctx, "gRPC "+info.FullMethod, traceID, trace.WithSpanKind(trace.SpanKindServer))
 		resp, err := handler(ctx, req)
 		tracing.EndSpan(span, err)
 		return resp, err
@@ -26,15 +27,18 @@ func TraceUnaryServerInterceptor() grpc.UnaryServerInterceptor {
 // 创建 span 并将 traceID 和 traceparent 添加到请求元数据中
 func TraceUnaryClientInterceptor() grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req any, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-		ctx, span, traceID := tracing.StartSpan(ctx, "gRPC "+method, "")
-		ctx = metadata.AppendToOutgoingContext(
-			ctx,
-			tracing.MetadataTraceID, traceID,
-			tracing.MetadataRequestID, traceID,
-		)
-		if traceParent := tracing.TraceParent(ctx); traceParent != "" {
-			ctx = metadata.AppendToOutgoingContext(ctx, tracing.HeaderTraceParent, traceParent)
+		ctx, span, traceID := tracing.StartSpan(ctx, "gRPC "+method, "", trace.WithSpanKind(trace.SpanKindClient))
+		md, _ := metadata.FromOutgoingContext(ctx)
+		if md == nil {
+			md = metadata.MD{}
 		}
+		md.Set(tracing.MetadataTraceID, traceID)
+		md.Set(tracing.MetadataRequestID, traceID)
+		md.Delete(tracing.HeaderTraceParent)
+		if parent := tracing.TraceParent(ctx); parent != "" {
+			md.Set(tracing.HeaderTraceParent, parent)
+		}
+		ctx = metadata.NewOutgoingContext(ctx, md)
 		err := invoker(ctx, method, req, reply, cc, opts...)
 		tracing.EndSpan(span, err)
 		return err

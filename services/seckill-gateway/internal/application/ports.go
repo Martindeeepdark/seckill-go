@@ -305,6 +305,7 @@ type QueueCheckResult struct {
 
 // PartInEvent 秒杀参与事件
 type PartInEvent struct {
+	traceParent string // 仅供本地 worker 传递父节点，不改变请求和消息格式
 	UserID      int64  `json:"userId"`
 	ActivityNo  string `json:"activityNo"`
 	SkuNo       string `json:"skuNo"`

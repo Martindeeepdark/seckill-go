@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 
@@ -68,7 +69,9 @@ func (p *NATSPublisher) ensureStream() error {
 }
 
 // Publish 将 PartInEvent 推送到 NATS JetStream
-func (p *NATSPublisher) Publish(ctx context.Context, event application.PartInEvent) error {
+func (p *NATSPublisher) Publish(ctx context.Context, event application.PartInEvent) (publishErr error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.subject, event.TraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() { tracing.EndSpan(span, publishErr) }()
 	data, err := json.Marshal(toMessage(event))
 	if err != nil {
 		return fmt.Errorf("marshal seckill message: %w", err)
@@ -100,7 +103,9 @@ func (p *NATSPublisher) Publish(ctx context.Context, event application.PartInEve
 }
 
 // PublishPostPayTask 发布支付后任务到 NATS
-func (p *NATSPublisher) PublishPostPayTask(ctx context.Context, task application.PostPayTask) error {
+func (p *NATSPublisher) PublishPostPayTask(ctx context.Context, task application.PostPayTask) (publishErr error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.postPaySubject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() { tracing.EndSpan(span, publishErr) }()
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal post-pay task: %w", err)

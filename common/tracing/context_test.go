@@ -4,6 +4,10 @@ import (
 	"context"
 	"testing"
 
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -74,5 +78,51 @@ func TestEnsureTraceIDPreservesRemoteParentSpanContext(t *testing.T) {
 	spanContext := trace.SpanContextFromContext(ctx)
 	if spanContext.SpanID().String() != spanID {
 		t.Fatalf("parent spanID = %q, want preserved %q", spanContext.SpanID().String(), spanID)
+	}
+}
+
+func TestRootAndCarrierContinuity(t *testing.T) {
+	old := otel.GetTracerProvider()
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())), sdktrace.WithSpanProcessor(recorder))
+	otel.SetTracerProvider(tp)
+	defer func() { otel.SetTracerProvider(old); _ = tp.Shutdown(context.Background()) }()
+	for _, id := range []string{"", NewTraceID()} {
+		bg := context.Background()
+		ctx, root, tid := StartSpan(bg, "root", id)
+		if id != "" && tid != id {
+			t.Fatal("legacy ID lost")
+		}
+		parent := TraceParent(ctx)
+		incoming, _ := ContextFromCarrier(bg, func(k string) string {
+			switch k {
+			case HeaderTraceID:
+				return tid
+			case HeaderTraceParent:
+				return parent
+			}
+			return ""
+		}, "")
+		if commonlogs.TraceID(incoming) != tid {
+			t.Fatal("log ID mismatch")
+		}
+		_, child, _ := StartSpan(incoming, "consumer", tid)
+		EndSpan(child, nil)
+		EndSpan(root, nil)
+		spans := recorder.Ended()
+		last := spans[len(spans)-1]
+		prev := spans[len(spans)-2]
+		if last.Parent().IsValid() || last.SpanContext().TraceID().String() != tid {
+			t.Fatal("invalid root")
+		}
+		if !prev.Parent().IsRemote() || prev.Parent().SpanID() != last.SpanContext().SpanID() {
+			t.Fatal("parent missing")
+		}
+		off, _ := ContextFromParent(bg, parent[:len(parent)-2]+"00", tid, "")
+		_, drop, _ := StartSpan(off, "not sampled", tid)
+		if drop.IsRecording() {
+			t.Fatal("upstream sampling flag ignored")
+		}
+		drop.End()
 	}
 }

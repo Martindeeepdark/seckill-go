@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -13,7 +15,12 @@ import (
 
 func TestTraceUnaryClientInterceptorPropagatesTraceMetadata(t *testing.T) {
 	traceID := "11111111111111111111111111111111"
+	previous := otel.GetTracerProvider()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))
+	otel.SetTracerProvider(tp)
+	defer func() { otel.SetTracerProvider(previous); _ = tp.Shutdown(context.Background()) }()
 	ctx := tracing.WithTraceID(context.Background(), traceID)
+	ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", "stale", "tenant", "test")
 
 	var captured metadata.MD
 	err := TraceUnaryClientInterceptor()(ctx, "/test.Service/Method", nil, nil, nil, func(ctx context.Context, _ string, _ any, _ any, _ *grpc.ClientConn, _ ...grpc.CallOption) error {
@@ -33,7 +40,10 @@ func TestTraceUnaryClientInterceptorPropagatesTraceMetadata(t *testing.T) {
 	if got := firstMetadataValue(captured, tracing.MetadataRequestID); got != traceID {
 		t.Fatalf("request metadata = %q, want %q", got, traceID)
 	}
-	if got := firstMetadataValue(captured, tracing.HeaderTraceParent); got == "" {
+	if len(captured.Get("traceparent")) != 1 || firstMetadataValue(captured, "tenant") != "test" {
+		t.Fatalf("metadata = %v", captured)
+	}
+	if got := firstMetadataValue(captured, tracing.HeaderTraceParent); got == "" || got == "stale" {
 		t.Fatal("traceparent metadata is empty")
 	}
 }

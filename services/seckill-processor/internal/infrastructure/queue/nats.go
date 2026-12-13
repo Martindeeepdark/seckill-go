@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"go.opentelemetry.io/otel/trace"
 
 	commonerrors "seckill-common/errors"
 	"seckill-common/tracing"
@@ -61,7 +62,9 @@ func (q *NATSMessageQueue) ensureStream() error {
 }
 
 // Publish 发布秒杀消息
-func (q *NATSMessageQueue) Publish(ctx context.Context, message model.SeckillMessage) error {
+func (q *NATSMessageQueue) Publish(ctx context.Context, message model.SeckillMessage) (publishErr error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, firstNonEmpty(message.RequestTraceID, message.TraceID), trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() { tracing.EndSpan(span, publishErr) }()
 	data, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("marshal seckill message: %w", err)
@@ -195,7 +198,9 @@ func NewNATSPostPayQueue(cfg config.NATSConfig, logger *slog.Logger) (*NATSPostP
 }
 
 // PublishPostPayTask 发布支付后任务
-func (q *NATSPostPayQueue) PublishPostPayTask(ctx context.Context, task model.PostPayTask) error {
+func (q *NATSPostPayQueue) PublishPostPayTask(ctx context.Context, task model.PostPayTask) (publishErr error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() { tracing.EndSpan(span, publishErr) }()
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal post-pay task: %w", err)
@@ -286,11 +291,12 @@ func (q *NATSPostPayQueue) IsHealthy() bool {
 // NATSPaymentTimeoutQueue 使用 NATS JetStream 实现的支付超时任务队列
 // 通过 NakWithDelay 实现延迟投递
 type NATSPaymentTimeoutQueue struct {
-	conn    *nats.Conn
-	js      nats.JetStreamContext
-	stream  string
-	subject string
-	logger  *slog.Logger
+	retryDelay time.Duration
+	conn       *nats.Conn
+	js         nats.JetStreamContext
+	stream     string
+	subject    string
+	logger     *slog.Logger
 }
 
 // NewNATSPaymentTimeoutQueue 创建 NATS 支付超时任务队列
@@ -304,12 +310,16 @@ func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger) (*NA
 		conn.Close()
 		return nil, fmt.Errorf("create nats jetstream context: %w", err)
 	}
+	if cfg.PaymentTimeoutRetryDelay <= 0 {
+		cfg.PaymentTimeoutRetryDelay = time.Second
+	}
 	q := &NATSPaymentTimeoutQueue{
-		conn:    conn,
-		js:      js,
-		stream:  cfg.Stream,
-		subject: cfg.PaymentTimeoutSubject,
-		logger:  logger,
+		retryDelay: cfg.PaymentTimeoutRetryDelay,
+		conn:       conn,
+		js:         js,
+		stream:     cfg.Stream,
+		subject:    cfg.PaymentTimeoutSubject,
+		logger:     logger,
 	}
 	if err := ensureStreamSubject(q.js, q.stream, q.subject); err != nil {
 		conn.Close()
@@ -319,7 +329,9 @@ func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger) (*NA
 }
 
 // PublishPaymentTimeout 发布支付超时任务
-func (q *NATSPaymentTimeoutQueue) PublishPaymentTimeout(ctx context.Context, task model.PaymentTimeoutTask) error {
+func (q *NATSPaymentTimeoutQueue) PublishPaymentTimeout(ctx context.Context, task model.PaymentTimeoutTask) (publishErr error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() { tracing.EndSpan(span, publishErr) }()
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal payment timeout task: %w", err)
@@ -388,8 +400,8 @@ func (q *NATSPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, _ 
 				if q.logger != nil {
 					q.logger.Warn("nats payment timeout handler failed", "orderNo", task.OrderNo, "error", err)
 				}
-				// 处理失败，1秒后重试
-				nakWithDelayLog(q.logger, msg, time.Second, "retry payment timeout task")
+				// 仅处理失败使用重试间隔，未到期的投递按 DueAt 等待。
+				nakWithDelayLog(q.logger, msg, q.retryDelay, "retry payment timeout task")
 				continue
 			}
 			// 处理成功，确认消息
@@ -453,11 +465,7 @@ func contextFromNATSMessage(ctx context.Context, msg *nats.Msg, fallbackTraceID 
 		ctx, traceID := tracing.EnsureTraceID(ctx, fallbackTraceID)
 		return ctx, traceID
 	}
-	traceID := tracing.TraceIDFromCarrier(func(key string) string {
-		return msg.Header.Get(key)
-	})
-	ctx, traceID = tracing.EnsureTraceID(ctx, firstNonEmpty(traceID, fallbackTraceID))
-	return ctx, traceID
+	return tracing.ContextFromCarrier(ctx, msg.Header.Get, fallbackTraceID)
 }
 
 // firstNonEmpty 返回第一个非空字符串

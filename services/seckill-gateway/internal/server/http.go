@@ -11,8 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
+	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 )
@@ -89,8 +90,12 @@ func RequestLogger() gin.HandlerFunc {
 // TraceMiddleware 将链路追踪 ID 注入请求上下文
 func TraceMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		incomingTraceID := tracing.TraceIDFromCarrier(c.GetHeader)
-		ctx, span, traceID := tracing.StartSpan(c.Request.Context(), "HTTP "+c.Request.Method+" "+c.Request.URL.Path, incomingTraceID)
+		parent, incomingTraceID := tracing.ContextFromCarrier(c.Request.Context(), c.GetHeader, "")
+		route := c.FullPath()
+		if route == "" {
+			route = "unmatched"
+		}
+		ctx, span, traceID := tracing.StartSpan(parent, "HTTP "+c.Request.Method+" "+route, incomingTraceID, trace.WithSpanKind(trace.SpanKindServer))
 		c.Request = c.Request.WithContext(ctx)
 		c.Writer.Header().Set(tracing.HeaderTraceID, traceID)
 		c.Writer.Header().Set(tracing.HeaderRequestID, traceID)
@@ -101,6 +106,10 @@ func TraceMiddleware() gin.HandlerFunc {
 		c.Next()
 		if len(c.Errors) > 0 {
 			tracing.EndSpan(span, c.Errors.Last())
+			return
+		}
+		if c.Writer.Status() >= 500 {
+			tracing.EndSpan(span, fmt.Errorf("HTTP %d", c.Writer.Status()))
 			return
 		}
 		tracing.EndSpan(span, nil)

@@ -118,6 +118,7 @@ func (p *WorkerPool) SetStockPeekFunc(fn func() bool) {
 // Submit 把事件加入队列异步处理。
 // 队列满时立即返回错误，提供背压（backpressure）。
 func (p *WorkerPool) Submit(ctx context.Context, event PartInEvent) error {
+	event.traceParent = tracing.TraceParent(ctx)
 	select {
 	case p.events <- event:
 		return nil
@@ -164,11 +165,15 @@ func (p *WorkerPool) worker(ctx context.Context, workerID int) {
 // 镜像 SeckillApp.PartIn 的校验逻辑，但异步执行。
 func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, workerID int) {
 	submitStart := time.Now()
+	ctx, tid := tracing.ContextFromParent(ctx, event.traceParent, "", event.TraceID)
+	ctx, span, _ := tracing.StartSpan(ctx, "seckill.gateway.worker", tid)
+	var workerErr error
+	defer func() { tracing.EndSpan(span, workerErr) }()
 	traceID := event.TraceID
 	if traceID == "" {
-		traceID = fmt.Sprintf("worker-%d-%d", workerID, time.Now().UnixNano())
+		traceID = tid
+		event.TraceID = tid
 	}
-	ctx = tracing.WithTraceID(ctx, traceID)
 
 	commonlogs.CtxInfof(ctx, "DEBUG processEvent called runID=%s runIDLen=%d userId=%s activityNo=%s skuNo=%s workerID=%d",
 		event.RunID, len(event.RunID), event.UserID, event.ActivityNo, event.SkuNo, workerID)
@@ -200,6 +205,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 	activity, err := p.activity.GetActivity(ctx, event.ActivityNo)
 	if err != nil {
 		commonlogs.CtxWarnf(ctx, "activity lookup failed, skipping: %v", err)
+		workerErr = err
 		p.markFailed(ctx, traceID, "activity_not_found")
 		return
 	}
@@ -224,6 +230,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 	if err != nil {
 		metrics.IncrOther(ctx, event.RunID)
 		commonlogs.CtxWarnf(ctx, "stock peek failed, skipping: %v", err)
+		workerErr = err
 		p.markFailed(ctx, traceID, "stock_check_failed")
 		return
 	}
@@ -240,6 +247,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 	pubStart := time.Now()
 	if err := p.publisher.Publish(ctx, event); err != nil {
 		commonlogs.CtxErrorf(ctx, "failed to publish event: %v", err)
+		workerErr = err
 		p.markFailed(ctx, traceID, "publish_failed")
 		return
 	}

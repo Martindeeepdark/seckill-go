@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"time"
 
-	commonlogs "github.com/Martindeeepdark/go-common/logs"
 	"github.com/Martindeeepdark/go-common/eventbus"
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 
@@ -16,11 +18,11 @@ import (
 	"seckill-processor-service/internal/domain/model"
 
 	"seckill-processor-service/internal/application/usecase"
+	"seckill-processor-service/internal/config"
 )
 
 const (
-	traceResultTTL             = 5 * time.Minute  // 追踪结果的 TTL
-	defaultPaymentTimeoutDelay = 10 * time.Minute // 默认支付超时延迟
+	traceResultTTL = 5 * time.Minute // 追踪结果的 TTL
 )
 
 // SeckillAppOption 秒杀应用配置选项
@@ -29,13 +31,12 @@ type SeckillAppOption func(*SeckillApp)
 // SeckillApp 秒杀应用服务
 // 负责消费秒杀消息并协调领域服务处理
 type SeckillApp struct {
-	submitSeckill       *usecase.SubmitSeckill  // 秒杀提交 Use Case
-	events              eventbus.Bus            // 事件总线
-	consumer            MessageConsumer         // 消息消费者
-	paymentTimeouts     PaymentTimeoutPublisher // 支付超时任务发布器
-	traceResults        TraceResultStore        // gateway result key 存储(前端轮询兼容)
-	processorStore      ProcessorStore          // processor 幂等 key 存储(Layer 1)
-	paymentTimeoutDelay time.Duration           // 支付超时延迟
+	submitSeckill  *usecase.SubmitSeckill // 秒杀提交 Use Case
+	events         eventbus.Bus           // 事件总线
+	consumer       MessageConsumer        // 消息消费者
+	jobs           *paymentTimeoutDispatcher
+	traceResults   TraceResultStore // gateway result key 存储(前端轮询兼容)
+	processorStore ProcessorStore   // processor 幂等 key 存储(Layer 1)
 }
 
 // NewSeckillApp 创建秒杀应用服务实例
@@ -47,10 +48,9 @@ func NewSeckillApp(
 	opts ...SeckillAppOption,
 ) *SeckillApp {
 	app := &SeckillApp{
-		submitSeckill:       submitSeckill,
-		events:              events,
-		consumer:            consumer,
-		paymentTimeoutDelay: defaultPaymentTimeoutDelay,
+		submitSeckill: submitSeckill,
+		events:        events,
+		consumer:      consumer,
 	}
 	for _, opt := range opts {
 		opt(app)
@@ -60,10 +60,12 @@ func NewSeckillApp(
 
 // WithPaymentTimeouts 配置支付超时任务发布器
 func WithPaymentTimeouts(publisher PaymentTimeoutPublisher, delay time.Duration) SeckillAppOption {
+	if delay <= 0 {
+		delay = config.DefaultPaymentTimeoutDelay
+	}
 	return func(app *SeckillApp) {
-		app.paymentTimeouts = publisher
-		if delay > 0 {
-			app.paymentTimeoutDelay = delay
+		if publisher != nil {
+			app.jobs = &paymentTimeoutDispatcher{publisher: publisher, delay: delay}
 		}
 	}
 }
@@ -115,7 +117,7 @@ func (app *SeckillApp) Run(ctx context.Context, group string, consumerName strin
 // 负责 tracing + 调用 Use Case
 func (app *SeckillApp) HandleSeckill(ctx context.Context, message model.SeckillMessage) error {
 	var spanErr error
-	ctx, span, requestTraceID := tracing.StartSpan(ctx, "seckill.processor.process", message.RequestTraceID)
+	ctx, span, requestTraceID := tracing.StartSpan(ctx, "seckill.processor.process", message.RequestTraceID, trace.WithSpanKind(trace.SpanKindConsumer))
 	defer func() {
 		tracing.EndSpan(span, spanErr)
 	}()
@@ -135,8 +137,12 @@ func (app *SeckillApp) HandleSeckill(ctx context.Context, message model.SeckillM
 // onOrderCreated 处理订单创建事件
 // 发布支付超时任务并标记追踪结果为成功
 func (app *SeckillApp) onOrderCreated(created domainevent.OrderCreated) {
-	ctx := tracing.WithTraceID(context.Background(), created.RequestTraceID)
-	app.publishPaymentTimeout(ctx, created)
+	ctx, _ := tracing.ContextFromParent(context.Background(), created.TraceParent, "", created.RequestTraceID)
+	if app.jobs != nil {
+		if err := app.jobs.Dispatch(ctx, PaymentTimeoutJob{OrderNo: created.OrderNo, CreatedAt: created.CreatedAt}); err != nil {
+			commonlogs.CtxWarnf(ctx, "publish payment timeout task failed orderNo=%s error=%v", created.OrderNo, err)
+		}
+	}
 	app.markTraceSuccess(ctx, created.TraceID, created.OrderNo)
 }
 
@@ -189,23 +195,5 @@ func (app *SeckillApp) markTraceFail(ctx context.Context, traceID, reason string
 			commonlogs.CtxWarnf(ctx, "mark trace fail (processor idem key) failed traceId=%s reason=%s error=%v",
 				traceID, reason, err)
 		}
-	}
-}
-
-// publishPaymentTimeout 发布支付超时任务
-func (app *SeckillApp) publishPaymentTimeout(ctx context.Context, created domainevent.OrderCreated) {
-	if app.paymentTimeouts == nil {
-		return
-	}
-	task := model.PaymentTimeoutTask{
-		OrderNo:        created.OrderNo,
-		RequestTraceID: created.RequestTraceID,
-		DueAt:          time.Now().Add(app.paymentTimeoutDelay),
-	}
-	if err := app.paymentTimeouts.PublishPaymentTimeout(ctx, task); err != nil {
-		commonlogs.CtxWarnf(ctx, "publish payment timeout task failed orderNo=%s error=%v", created.OrderNo, err)
-	} else {
-		commonlogs.CtxInfof(ctx, "payment timeout task published orderNo=%s dueAt=%s",
-			created.OrderNo, task.DueAt.Format(time.RFC3339))
 	}
 }

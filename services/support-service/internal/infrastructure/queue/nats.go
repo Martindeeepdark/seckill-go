@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 	paymentdomain "seckill-support-service/internal/domain/entity"
@@ -18,9 +19,9 @@ import (
 type NATSPostPayPublisher struct {
 	conn    *nats.Conn            // NATS连接
 	js      nats.JetStreamContext // JetStream上下文
-	stream  string               // 流名称
-	subject string               // 主题
-	logger  *slog.Logger         // 日志记录器
+	stream  string                // 流名称
+	subject string                // 主题
+	logger  *slog.Logger          // 日志记录器
 }
 
 // NewNATSPostPayPublisher 创建NATS支付后任务发布器
@@ -52,7 +53,9 @@ func NewNATSPostPayPublisher(url string, stream string, subject string, logger *
 }
 
 // PublishPostPayTask 发布支付后任务
-func (p *NATSPostPayPublisher) PublishPostPayTask(ctx context.Context, task paymentdomain.PostPayTask) error {
+func (p *NATSPostPayPublisher) PublishPostPayTask(ctx context.Context, task paymentdomain.PostPayTask) (publishErr error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	defer func() { tracing.EndSpan(span, publishErr) }()
 	// 序列化任务
 	data, err := json.Marshal(task)
 	if err != nil {
@@ -141,4 +144,3 @@ func traceHeaders(ctx context.Context, fallbackTraceID string) nats.Header {
 	}
 	return headers
 }
-

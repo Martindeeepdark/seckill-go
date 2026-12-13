@@ -75,3 +75,15 @@ func writeConfig(t *testing.T, body string) string {
 	}
 	return path
 }
+
+func TestPaymentTimeoutConfig(t *testing.T) {
+	_, cfg, _, err := Load(writeConfig(t, "processor:\n  payment_timeout_delay: 17m\n  nats:\n    payment_timeout_retry_delay: 4s\n"))
+	if err != nil || cfg.PaymentTimeoutDelay != 17*time.Minute || cfg.NATS.PaymentTimeoutRetryDelay != 4*time.Second {
+		t.Fatalf("cfg = %+v, err = %v", cfg, err)
+	}
+	for _, body := range []string{"  payment_timeout_delay: -1s", "  payment_timeout_delay: invalid", "  nats:\n    payment_timeout_retry_delay: 0s"} {
+		if _, _, _, err := Load(writeConfig(t, "processor:\n"+body+"\n")); err == nil {
+			t.Fatalf("accepted %q", body)
+		}
+	}
+}

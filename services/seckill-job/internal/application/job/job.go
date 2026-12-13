@@ -13,7 +13,9 @@ import (
 	"seckill-job-service/internal/domain/entity"
 	"seckill-job-service/internal/domain/status"
 
+	"go.opentelemetry.io/otel/attribute"
 	"seckill-common/errors"
+	"seckill-common/tracing"
 )
 
 // Config 定时任务配置
@@ -766,9 +768,34 @@ func (r *Runner) syncOrderRequest(order entity.Order) entity.SyncOrderRequest {
 	}
 }
 
+// 每次触发产生单独的根 span，首轮执行和周期执行共享相同的观测逻辑。
+func (r *Runner) runOnce(ctx context.Context, name string, fn func(context.Context) error) (err error) {
+	ctx, span, _ := tracing.StartSpan(ctx, "job."+name, "")
+	outcome, reason := "succeeded", ""
+	defer func() {
+		spanErr := err
+		switch {
+		case stderrors.Is(err, errors.ErrCircuitOpen):
+			outcome, reason, spanErr = "skipped", "circuit_open", nil
+		case err != nil:
+			outcome = "failed"
+		}
+		span.SetAttributes(attribute.String("job.outcome", outcome))
+		if reason != "" {
+			span.SetAttributes(attribute.String("job.skip_reason", reason))
+		}
+		tracing.EndSpan(span, spanErr)
+	}()
+	if (name == "cacheWarmup" || name == "cacheRefresh") && (r.cacheWriter == nil || r.activity == nil) {
+		outcome, reason = "skipped", "missing_cache_dependency"
+		return nil
+	}
+	return fn(ctx)
+}
+
 func (r *Runner) loop(ctx context.Context, name string, interval time.Duration, fn func(context.Context) error) error {
 	if r.cfg.RunOnStart {
-		if err := fn(ctx); err != nil {
+		if err := r.runOnce(ctx, name, fn); err != nil {
 			if stderrors.Is(err, errors.ErrCircuitOpen) {
 				commonlogs.Warnf("熔断器打开，跳过首轮任务 job=%s", name)
 			} else {
@@ -783,7 +810,7 @@ func (r *Runner) loop(ctx context.Context, name string, interval time.Duration, 
 		case <-ctx.Done():
 			return fmt.Errorf("job %s context done: %w", name, ctx.Err())
 		case <-ticker.C:
-			if err := fn(ctx); err != nil {
+			if err := r.runOnce(ctx, name, fn); err != nil {
 				if stderrors.Is(err, errors.ErrCircuitOpen) {
 					commonlogs.Warnf("熔断器打开，跳过本轮任务 job=%s", name)
 				} else {

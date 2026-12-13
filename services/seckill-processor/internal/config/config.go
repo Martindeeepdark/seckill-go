@@ -12,6 +12,9 @@ import (
 	"seckill-common/rpcclient"
 )
 
+// DefaultPaymentTimeoutDelay 是缺省支付窗口，YAML 显式值优先。
+const DefaultPaymentTimeoutDelay = 10 * time.Minute
+
 // ProcessorConfig 秒杀处理器配置
 type ProcessorConfig struct {
 	ConsumerGroup       string        // 消费者组名称
@@ -37,11 +40,12 @@ type CacheEntryConfig struct {
 
 // NATSConfig NATS 消息队列配置
 type NATSConfig struct {
-	URL                   string // NATS 服务器地址
-	Stream                string // JetStream 流名称
-	Subject               string // 秒杀消息主题
-	PostPaySubject        string // 支付后任务主题
-	PaymentTimeoutSubject string // 支付超时任务主题
+	PaymentTimeoutRetryDelay time.Duration // 实际处理失败后的重试间隔
+	URL                      string        // NATS 服务器地址
+	Stream                   string        // JetStream 流名称
+	Subject                  string        // 秒杀消息主题
+	PostPaySubject           string        // 支付后任务主题
+	PaymentTimeoutSubject    string        // 支付超时任务主题
 }
 
 // RPCConfig RPC 客户端配置
@@ -66,6 +70,11 @@ func Load(path string) (config.Config, ProcessorConfig, RPCConfig, error) {
 		return config.Config{}, ProcessorConfig{}, RPCConfig{}, fmt.Errorf("load config %s: %w", path, err)
 	}
 	config.MergeMap(raw, loaded.ToMap())
+	for _, key := range []string{"processor.payment_timeout_delay", "processor.nats.payment_timeout_retry_delay"} {
+		if config.GetDuration(raw, key, 0) <= 0 {
+			return config.Config{}, ProcessorConfig{}, RPCConfig{}, fmt.Errorf("%s must be a positive duration", key)
+		}
+	}
 	cfg := config.FromMap(raw, "seckill-processor")
 	return cfg, loadProcessorConfig(raw), loadRPCConfig(cfg, raw), nil
 }
@@ -97,15 +106,16 @@ func defaultProcessorMap() map[string]interface{} {
 		},
 		"processor": map[string]interface{}{
 			"consumer_group":        "seckill-processor",
-			"payment_timeout_delay": "10m",
+			"payment_timeout_delay": DefaultPaymentTimeoutDelay.String(),
 			"queue_type":            "nats",
 			"queue_size":            1024,
 			"nats": map[string]interface{}{
-				"url":                     "nats://127.0.0.1:4222",
-				"stream":                  "SECKILL",
-				"subject":                 "seckill.order.part_in",
-				"post_pay_subject":        "seckill.post_pay",
-				"payment_timeout_subject": "seckill.payment.timeout",
+				"url":                         "nats://127.0.0.1:4222",
+				"stream":                      "SECKILL",
+				"subject":                     "seckill.order.part_in",
+				"post_pay_subject":            "seckill.post_pay",
+				"payment_timeout_subject":     "seckill.payment.timeout",
+				"payment_timeout_retry_delay": "1s",
 			},
 			"cache": map[string]interface{}{
 				"detail": map[string]interface{}{
@@ -132,15 +142,16 @@ func defaultProcessorMap() map[string]interface{} {
 func loadProcessorConfig(raw map[string]interface{}) ProcessorConfig {
 	cfg := ProcessorConfig{
 		ConsumerGroup:       config.GetString(raw, "processor.consumer_group"),
-		PaymentTimeoutDelay: config.GetDuration(raw, "processor.payment_timeout_delay", 10*time.Minute),
+		PaymentTimeoutDelay: config.GetDuration(raw, "processor.payment_timeout_delay", DefaultPaymentTimeoutDelay),
 		QueueType:           config.GetString(raw, "processor.queue_type"),
 		QueueSize:           config.GetInt(raw, "processor.queue_size"),
 		NATS: NATSConfig{
-			URL:                   config.GetString(raw, "processor.nats.url"),
-			Stream:                config.GetString(raw, "processor.nats.stream"),
-			Subject:               config.GetString(raw, "processor.nats.subject"),
-			PostPaySubject:        config.GetString(raw, "processor.nats.post_pay_subject"),
-			PaymentTimeoutSubject: config.GetString(raw, "processor.nats.payment_timeout_subject"),
+			URL:                      config.GetString(raw, "processor.nats.url"),
+			Stream:                   config.GetString(raw, "processor.nats.stream"),
+			Subject:                  config.GetString(raw, "processor.nats.subject"),
+			PostPaySubject:           config.GetString(raw, "processor.nats.post_pay_subject"),
+			PaymentTimeoutSubject:    config.GetString(raw, "processor.nats.payment_timeout_subject"),
+			PaymentTimeoutRetryDelay: config.GetDuration(raw, "processor.nats.payment_timeout_retry_delay", time.Second),
 		},
 		Cache: loadCacheConfig(raw),
 	}
