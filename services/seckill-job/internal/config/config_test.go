@@ -62,3 +62,16 @@ func writeConfig(t *testing.T, body string) string {
 	}
 	return path
 }
+
+func TestCompensationWindow(t *testing.T) {
+	t.Setenv("SECKILL_CLOSE_ORDER_DELAY", "22m")
+	path := writeConfig(t, "job:\n  timeout_order_grace: 2m\n")
+	_, cfg, _, _, err := Load(path)
+	if err != nil || cfg.CompensationThreshold != 24*time.Minute {
+		t.Fatalf("threshold %s: %v", cfg.CompensationThreshold, err)
+	}
+	t.Setenv("SECKILL_CLOSE_ORDER_DELAY", "bad")
+	if _, _, _, _, err = Load(path); err == nil {
+		t.Fatal("invalid shared delay accepted")
+	}
+}

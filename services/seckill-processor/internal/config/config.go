@@ -95,6 +95,10 @@ func Load(path string) (config.Config, ProcessorConfig, RPCConfig, error) {
 			return cfg, proc, RPCConfig{}, fmt.Errorf("jobs.close_order: %w", e)
 		}
 	}
+	policy.Delay, err = config.CloseOrderDelay(policy.Delay)
+	if err != nil {
+		return cfg, proc, RPCConfig{}, err
+	}
 	if err := policy.Validate(); err != nil {
 		return cfg, proc, RPCConfig{}, fmt.Errorf("jobs.close_order: %w", err)
 	}

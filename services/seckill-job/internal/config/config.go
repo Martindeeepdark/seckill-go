@@ -15,6 +15,7 @@ import (
 type JobConfig struct {
 	RunOnStart                  bool          // 是否在启动时立即执行任务
 	ActivityStatusCheckInterval time.Duration // 活动状态检查间隔
+	CompensationThreshold       time.Duration
 	TimeoutOrderCheckInterval   time.Duration // 超时订单检查间隔
 	StockReleaseCheckInterval   time.Duration // 库存释放检查间隔
 	ActivityDataCleanupInterval time.Duration // 活动数据清理间隔
@@ -63,7 +64,21 @@ func Load(path string) (config.Config, JobConfig, RPCConfig, AppCBConfig, error)
 	}
 	config.MergeMap(raw, loaded.ToMap())
 	cfg := config.FromMap(raw, "seckill-job")
-	return cfg, loadJobConfig(raw), loadRPCConfig(cfg, raw), loadAppCBConfig(raw), nil
+	jobCfg := loadJobConfig(raw)
+	delay := 10 * time.Minute
+	if _, ok := config.Lookup(raw, "jobs.close_order.delay"); ok {
+		delay = config.GetDuration(raw, "jobs.close_order.delay", 0)
+	}
+	delay, err = config.CloseOrderDelay(delay)
+	if err != nil {
+		return cfg, jobCfg, RPCConfig{}, AppCBConfig{}, err
+	}
+	grace := config.GetDuration(raw, "job.timeout_order_grace", 0)
+	if grace <= 0 || delay+grace <= delay {
+		return cfg, jobCfg, RPCConfig{}, AppCBConfig{}, fmt.Errorf("invalid job.timeout_order_grace or payment window")
+	}
+	jobCfg.CompensationThreshold = delay + grace
+	return cfg, jobCfg, loadRPCConfig(cfg, raw), loadAppCBConfig(raw), nil
 }
 
 // defaultJobMap 返回默认配置映射
@@ -95,6 +110,7 @@ func defaultJobMap() map[string]interface{} {
 		"job": map[string]interface{}{
 			"run_on_start":                   true,
 			"activity_status_check_interval": "1m",
+			"timeout_order_grace":            "5m",
 			"timeout_order_check_interval":   "10m",
 			"stock_release_check_interval":   "10m",
 			"activity_data_cleanup_interval": "24h",

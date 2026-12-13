@@ -44,6 +44,7 @@ job:
   run_on_start: false
   activity_status_check_interval: 1m
   timeout_order_check_interval: 10m
+  timeout_order_grace: 5m
   stock_release_check_interval: 10m
   activity_data_cleanup_interval: 24h
   activity_data_retention: 24h

@@ -22,6 +22,7 @@ import (
 type Config struct {
 	RunOnStart                  bool          // 是否在启动时立即执行任务
 	ActivityStatusCheckInterval time.Duration // 活动状态检查间隔
+	CompensationThreshold       time.Duration
 	TimeoutOrderCheckInterval   time.Duration // 超时订单检查间隔
 	StockReleaseCheckInterval   time.Duration // 库存释放检查间隔
 	ActivityDataCleanupInterval time.Duration // 活动数据清理间隔
@@ -696,14 +697,14 @@ func (r *Runner) closeActivityPendingOrders(ctx context.Context, activity entity
 	closed := 0
 	released := 0
 	now := r.now()
-	compensationThreshold := 15 * time.Minute // 10min 延迟消息 + 5min 容错窗口
+	compensationThreshold := r.cfg.CompensationThreshold
 
 	for _, order := range orders {
 		if order.Status != status.OrderPending {
 			continue
 		}
 
-		// 只处理创建超过 15 分钟仍未支付的订单（延迟队列未处理的遗漏）
+		// 等支付窗口和容错时间都过去后再补偿。
 		if now.Sub(order.CreatedAt) < compensationThreshold {
 			continue
 		}
@@ -903,6 +904,9 @@ func (r *Runner) now() time.Time {
 func (cfg Config) normalize() Config {
 	if cfg.ActivityStatusCheckInterval <= 0 {
 		cfg.ActivityStatusCheckInterval = time.Minute
+	}
+	if cfg.CompensationThreshold <= 0 {
+		cfg.CompensationThreshold = 15 * time.Minute
 	}
 	if cfg.TimeoutOrderCheckInterval <= 0 {
 		cfg.TimeoutOrderCheckInterval = 1 * time.Hour

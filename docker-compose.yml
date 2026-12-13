@@ -217,6 +217,7 @@ services:
       args:
         SERVICE: seckill-processor
     environment:
+      - SECKILL_CLOSE_ORDER_DELAY=${SECKILL_CLOSE_ORDER_DELAY:-}
       - SMOKE_NO_LIMIT=1
     volumes:
       - ./services/seckill-processor/configs:/app/configs:ro
@@ -252,6 +253,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: seckill-job
+    environment:
+      - SECKILL_CLOSE_ORDER_DELAY=${SECKILL_CLOSE_ORDER_DELAY:-}
     volumes:
       - ./services/seckill-job/configs:/app/configs:ro
     depends_on:

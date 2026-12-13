@@ -160,6 +160,7 @@ func run(configPath string) error {
 	runner := job.NewRunner(job.Config{
 		RunOnStart:                  jobCfg.RunOnStart,
 		ActivityStatusCheckInterval: jobCfg.ActivityStatusCheckInterval,
+		CompensationThreshold:       jobCfg.CompensationThreshold,
 		TimeoutOrderCheckInterval:   jobCfg.TimeoutOrderCheckInterval,
 		StockReleaseCheckInterval:   jobCfg.StockReleaseCheckInterval,
 		ActivityDataCleanupInterval: jobCfg.ActivityDataCleanupInterval,
