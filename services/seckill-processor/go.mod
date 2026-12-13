@@ -3,7 +3,8 @@ module seckill-processor-service
 go 1.25.0
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.1-0.20261213142334-9a53bc420a61
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261213143408-77fab8c6b055
+	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/go-kratos/kratos/v2 v2.9.2
 	github.com/nats-io/nats.go v1.52.0
 	github.com/redis/go-redis/v9 v9.20.0
@@ -36,6 +37,7 @@ require (
 	github.com/nats-io/nkeys v0.4.15 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	github.com/sony/sonyflake v1.3.0 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
 	go.etcd.io/etcd/api/v3 v3.5.17 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.5.17 // indirect
 	go.etcd.io/etcd/client/v3 v3.5.17 // indirect

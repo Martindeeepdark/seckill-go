@@ -3,7 +3,7 @@ module seckill-gateway-service
 go 1.25.0
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.1-0.20261213142334-9a53bc420a61
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261213143408-77fab8c6b055
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/gin-gonic/gin v1.10.1
 	github.com/go-kratos/kratos/v2 v2.9.2

@@ -337,7 +337,7 @@ func (q *NATSPaymentTimeoutQueue) PublishPaymentTimeout(ctx context.Context, tas
 		tracing.EndSpan(span, publishErr)
 		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		r := job.Record{Name: "close_order", Queue: q.subject, Ref: task.OrderNo, TraceID: tracing.TraceID(ctx), DueAt: task.DueAt}
+		r := job.Record{Name: "close_order", Queue: q.subject, Ref: task.OrderNo, TraceID: tracing.TraceID(ctx), TraceParent: tracing.TraceParent(ctx), DueAt: task.DueAt}
 		if err := q.worker.Store.Published(recordCtx, r, publishErr); err != nil && q.logger != nil {
 			q.logger.Warn("record job publication", "error", err)
 		}
@@ -400,7 +400,7 @@ func (q *NATSPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, _ 
 				if task.RequestTraceID == "" {
 					task.RequestTraceID = traceID
 				}
-				d, err := q.worker.Handle(msgCtx, job.Record{Name: "close_order", Ref: task.OrderNo, DueAt: task.DueAt, TraceID: traceID}, func(c context.Context) error {
+				d, err := q.worker.Handle(msgCtx, job.Record{Name: "close_order", Ref: task.OrderNo, DueAt: task.DueAt, TraceID: traceID, TraceParent: tracing.TraceParent(msgCtx)}, func(c context.Context) error {
 					return handler(c, task)
 				})
 				if err == nil && d.Ack {
@@ -429,7 +429,8 @@ func (q *NATSPaymentTimeoutQueue) Retry(ctx context.Context, id, actor string) e
 		if r.Name != "close_order" || r.Ref == "" || r.DueAt.IsZero() {
 			return job.ErrConflict
 		}
-		return q.PublishPaymentTimeout(tracing.WithTraceID(ctx, r.TraceID), model.PaymentTimeoutTask{OrderNo: r.Ref, RequestTraceID: r.TraceID, DueAt: r.DueAt})
+		ctx, _ = tracing.ContextFromParent(ctx, r.TraceParent, r.TraceID, r.TraceID)
+		return q.PublishPaymentTimeout(ctx, model.PaymentTimeoutTask{OrderNo: r.Ref, RequestTraceID: r.TraceID, DueAt: r.DueAt})
 	})
 }
 
