@@ -3,10 +3,14 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
+	"strings"
 	"time"
 
 	commonconfig "github.com/Martindeeepdark/go-common/config"
+	"github.com/Martindeeepdark/go-common/job"
+	"gopkg.in/yaml.v3"
 
 	"seckill-common/config"
 	"seckill-common/rpcclient"
@@ -17,6 +21,7 @@ const DefaultPaymentTimeoutDelay = 10 * time.Minute
 
 // ProcessorConfig 秒杀处理器配置
 type ProcessorConfig struct {
+	PaymentJob          job.Policy
 	ConsumerGroup       string        // 消费者组名称
 	PaymentTimeoutDelay time.Duration // 支付超时延迟时间
 	QueueType           string        // 队列类型："memory", "redis", 或 "nats"
@@ -76,7 +81,30 @@ func Load(path string) (config.Config, ProcessorConfig, RPCConfig, error) {
 		}
 	}
 	cfg := config.FromMap(raw, "seckill-processor")
-	return cfg, loadProcessorConfig(raw), loadRPCConfig(cfg, raw), nil
+	proc := loadProcessorConfig(raw)
+	policy := job.Policy{Queue: proc.NATS.PaymentTimeoutSubject, Delay: proc.PaymentTimeoutDelay,
+		Timeout: 20 * time.Second, MaxAttempts: 3, Backoff: []time.Duration{proc.NATS.PaymentTimeoutRetryDelay}, Concurrency: 4}
+	if value, ok := config.Lookup(raw, "jobs.close_order"); ok {
+		data, e := yaml.Marshal(value)
+		if e != nil {
+			return cfg, proc, RPCConfig{}, fmt.Errorf("jobs.close_order: %w", e)
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(data))
+		dec.KnownFields(true)
+		if e = dec.Decode(&policy); e != nil {
+			return cfg, proc, RPCConfig{}, fmt.Errorf("jobs.close_order: %w", e)
+		}
+	}
+	if err := policy.Validate(); err != nil {
+		return cfg, proc, RPCConfig{}, fmt.Errorf("jobs.close_order: %w", err)
+	}
+	if policy.Delay <= 0 || strings.ContainsAny(policy.Queue, "*>") || strings.Contains("."+policy.Queue+".", "..") || policy.Queue == proc.NATS.Subject || policy.Queue == proc.NATS.PostPaySubject {
+		return cfg, proc, RPCConfig{}, fmt.Errorf("jobs.close_order requires positive delay and a distinct, literal subject")
+	}
+	proc.PaymentJob = policy
+	proc.NATS.PaymentTimeoutSubject = policy.Queue
+	proc.PaymentTimeoutDelay = policy.Delay
+	return cfg, proc, loadRPCConfig(cfg, raw), nil
 }
 
 func defaultProcessorMap() map[string]interface{} {

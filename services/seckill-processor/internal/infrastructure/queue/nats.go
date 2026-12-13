@@ -10,12 +10,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Martindeeepdark/go-common/job"
 	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel/trace"
 
 	commonerrors "seckill-common/errors"
 	"seckill-common/tracing"
-
 	"seckill-processor-service/internal/config"
 	"seckill-processor-service/internal/domain/model"
 )
@@ -291,6 +291,7 @@ func (q *NATSPostPayQueue) IsHealthy() bool {
 // NATSPaymentTimeoutQueue 使用 NATS JetStream 实现的支付超时任务队列
 // 通过 NakWithDelay 实现延迟投递
 type NATSPaymentTimeoutQueue struct {
+	worker     job.Worker
 	retryDelay time.Duration
 	conn       *nats.Conn
 	js         nats.JetStreamContext
@@ -300,7 +301,7 @@ type NATSPaymentTimeoutQueue struct {
 }
 
 // NewNATSPaymentTimeoutQueue 创建 NATS 支付超时任务队列
-func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger) (*NATSPaymentTimeoutQueue, error) {
+func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger, worker job.Worker) (*NATSPaymentTimeoutQueue, error) {
 	conn, err := connectNATS(cfg.URL, "seckill-processor-payment-timeout")
 	if err != nil {
 		return nil, err
@@ -314,6 +315,7 @@ func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger) (*NA
 		cfg.PaymentTimeoutRetryDelay = time.Second
 	}
 	q := &NATSPaymentTimeoutQueue{
+		worker:     worker,
 		retryDelay: cfg.PaymentTimeoutRetryDelay,
 		conn:       conn,
 		js:         js,
@@ -331,7 +333,15 @@ func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger) (*NA
 // PublishPaymentTimeout 发布支付超时任务
 func (q *NATSPaymentTimeoutQueue) PublishPaymentTimeout(ctx context.Context, task model.PaymentTimeoutTask) (publishErr error) {
 	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
-	defer func() { tracing.EndSpan(span, publishErr) }()
+	defer func() {
+		tracing.EndSpan(span, publishErr)
+		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		r := job.Record{Name: "close_order", Queue: q.subject, Ref: task.OrderNo, TraceID: tracing.TraceID(ctx), DueAt: task.DueAt}
+		if err := q.worker.Store.Published(recordCtx, r, publishErr); err != nil && q.logger != nil {
+			q.logger.Warn("record job publication", "error", err)
+		}
+	}()
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal payment timeout task: %w", err)
@@ -354,63 +364,89 @@ func (q *NATSPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, _ 
 	if err != nil {
 		return fmt.Errorf("subscribe nats payment-timeout subject %s: %w", q.subject, err)
 	}
-	for {
-		if ctx.Err() != nil {
-			return fmt.Errorf("context done: %w", ctx.Err())
-		}
-		msgs, err := sub.Fetch(1, nats.MaxWait(time.Second))
-		if err != nil {
+	return q.worker.Pool(ctx, func(ctx context.Context) error {
+		for {
 			if ctx.Err() != nil {
 				return fmt.Errorf("context done: %w", ctx.Err())
 			}
-			if errors.Is(err, nats.ErrTimeout) {
-				continue
-			}
-			if q.logger != nil {
-				q.logger.Warn("nats fetch payment timeout task failed", "error", err)
-			}
-			continue
-		}
-		for _, msg := range msgs {
-			var task model.PaymentTimeoutTask
-			if err := json.Unmarshal(msg.Data, &task); err != nil {
-				if q.logger != nil {
-					q.logger.Warn("unmarshal nats payment timeout task failed", "error", err)
+			msgs, err := sub.Fetch(1, nats.MaxWait(time.Second))
+			if err != nil {
+				if ctx.Err() != nil {
+					return fmt.Errorf("context done: %w", ctx.Err())
 				}
-				ackWithLog(q.logger, msg, "ack malformed payment timeout task")
-				continue
-			}
-			// 检查是否到达到期时间，未到达则延迟重试
-			if delay := time.Until(task.DueAt); delay > 0 {
-				nakWithDelayLog(q.logger, msg, delay, "delay payment timeout task")
-				continue
-			}
-			msgCtx, traceID := contextFromNATSMessage(ctx, msg, task.RequestTraceID)
-			if task.RequestTraceID == "" {
-				task.RequestTraceID = traceID
-			}
-			if err := handler(msgCtx, task); err != nil {
-				if commonerrors.IsTerminal(err) {
-					if q.logger != nil {
-						q.logger.Warn("nats payment timeout handler terminal error, acking", "orderNo", task.OrderNo, "error", err)
-					}
-					ackWithLog(q.logger, msg, "ack terminal payment timeout task")
+				if errors.Is(err, nats.ErrTimeout) {
 					continue
 				}
 				if q.logger != nil {
-					q.logger.Warn("nats payment timeout handler failed", "orderNo", task.OrderNo, "error", err)
+					q.logger.Warn("nats fetch payment timeout task failed", "error", err)
 				}
-				// 仅处理失败使用重试间隔，未到期的投递按 DueAt 等待。
-				nakWithDelayLog(q.logger, msg, q.retryDelay, "retry payment timeout task")
 				continue
 			}
-			// 处理成功，确认消息
-			ackWithLog(q.logger, msg, "ack payment timeout task")
+			for _, msg := range msgs {
+				var task model.PaymentTimeoutTask
+				if err := json.Unmarshal(msg.Data, &task); err != nil || task.OrderNo == "" || task.DueAt.IsZero() {
+					if q.logger != nil {
+						q.logger.Warn("unmarshal nats payment timeout task failed", "error", err)
+					}
+					ackWithLog(q.logger, msg, "ack malformed payment timeout task")
+					continue
+				}
+				// 检查是否到达到期时间，未到达则延迟重试
+				if delay := time.Until(task.DueAt); delay > 0 {
+					nakWithDelayLog(q.logger, msg, delay, "delay payment timeout task")
+					continue
+				}
+				msgCtx, traceID := contextFromNATSMessage(ctx, msg, task.RequestTraceID)
+				if task.RequestTraceID == "" {
+					task.RequestTraceID = traceID
+				}
+				d, err := q.worker.Handle(msgCtx, job.Record{Name: "close_order", Ref: task.OrderNo, DueAt: task.DueAt, TraceID: traceID}, func(c context.Context) error {
+					return handler(c, task)
+				})
+				if err == nil && d.Ack {
+					if d.Record.State == job.Failed && q.logger != nil {
+						q.logger.Error("close_order failed", "job", d.Record.ID, "attempt", d.Record.Attempt)
+					}
+					ackWithLog(q.logger, msg, "ack payment timeout task")
+					continue
+				}
+				delay := d.RetryAfter
+				if err != nil || delay <= 0 {
+					delay = q.retryDelay
+					if q.logger != nil {
+						q.logger.Warn("job ledger unavailable or lease lost", "error", err)
+					}
+				}
+				nakWithDelayLog(q.logger, msg, delay, "defer payment timeout task")
+			}
 		}
-	}
+	})
 }
 
-// Close 关闭连接
+// Retry only replays a stored, idempotent close_order payload.
+func (q *NATSPaymentTimeoutQueue) Retry(ctx context.Context, id, actor string) error {
+	return q.worker.Store.Retry(ctx, id, q.subject, actor, func(ctx context.Context, r job.Record) error {
+		if r.Name != "close_order" || r.Ref == "" || r.DueAt.IsZero() {
+			return job.ErrConflict
+		}
+		return q.PublishPaymentTimeout(tracing.WithTraceID(ctx, r.TraceID), model.PaymentTimeoutTask{OrderNo: r.Ref, RequestTraceID: r.TraceID, DueAt: r.DueAt})
+	})
+}
+
+// Depths distinguishes a new backlog from delivered messages waiting for ACK (including delays).
+func (q *NATSPaymentTimeoutQueue) Depths(ctx context.Context, group string) map[string]map[string]uint64 {
+	depths := map[string]map[string]uint64{}
+	for _, name := range []string{group, "seckill-postpay", "seckill-payment-timeout"} {
+		info, err := q.js.ConsumerInfo(q.stream, name, nats.Context(ctx))
+		if err != nil {
+			depths[name] = nil
+			continue
+		}
+		depths[name] = map[string]uint64{"pending": info.NumPending, "unacked": uint64(info.NumAckPending), "redelivered": uint64(info.NumRedelivered)}
+	}
+	return depths
+}
+
 func (q *NATSPaymentTimeoutQueue) Close() error {
 	err := q.conn.Drain()
 	q.conn.Close()

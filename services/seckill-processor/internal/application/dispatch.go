@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/Martindeeepdark/go-common/job"
+
 	"seckill-common/tracing"
 	"seckill-processor-service/internal/domain/model"
 )
@@ -14,21 +16,19 @@ type PaymentTimeoutJob struct {
 	CreatedAt time.Time
 }
 
-type paymentTimeoutDispatcher struct {
-	publisher PaymentTimeoutPublisher
-	delay     time.Duration
-}
+type paymentTimeoutDispatcher = job.Dispatcher[PaymentTimeoutJob]
 
-// Dispatch 将到期时间固化在消息里，后续投递、重试均沿用同一个 DueAt。
-func (d *paymentTimeoutDispatcher) Dispatch(ctx context.Context, job PaymentTimeoutJob) error {
-	start := job.CreatedAt
-	// 兼容不带创建时间的旧事件。
-	if start.IsZero() {
-		start = time.Now()
+// WithPaymentJob binds the wire adapter once at startup.
+func WithPaymentJob(pub PaymentTimeoutPublisher, policy job.Policy) SeckillAppOption {
+	return func(app *SeckillApp) {
+		if pub == nil {
+			return
+		}
+		app.jobs = &paymentTimeoutDispatcher{Policy: policy, CreatedAt: func(j PaymentTimeoutJob) time.Time { return j.CreatedAt },
+			Publish: func(ctx context.Context, d job.Delivery[PaymentTimeoutJob]) error {
+				return pub.PublishPaymentTimeout(ctx, model.PaymentTimeoutTask{
+					OrderNo: d.Body.OrderNo, RequestTraceID: tracing.TraceID(ctx), DueAt: d.DueAt,
+				})
+			}}
 	}
-	return d.publisher.PublishPaymentTimeout(ctx, model.PaymentTimeoutTask{
-		OrderNo:        job.OrderNo,
-		RequestTraceID: tracing.TraceID(ctx),
-		DueAt:          start.Add(d.delay),
-	})
 }

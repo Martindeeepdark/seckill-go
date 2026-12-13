@@ -8,17 +8,15 @@ import (
 	"time"
 
 	"github.com/Martindeeepdark/go-common/eventbus"
+	"github.com/Martindeeepdark/go-common/job"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
-
 	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
-
-	domainevent "seckill-processor-service/internal/domain/event"
-	"seckill-processor-service/internal/domain/model"
-
 	"seckill-processor-service/internal/application/usecase"
 	"seckill-processor-service/internal/config"
+	domainevent "seckill-processor-service/internal/domain/event"
+	"seckill-processor-service/internal/domain/model"
 )
 
 const (
@@ -63,11 +61,7 @@ func WithPaymentTimeouts(publisher PaymentTimeoutPublisher, delay time.Duration)
 	if delay <= 0 {
 		delay = config.DefaultPaymentTimeoutDelay
 	}
-	return func(app *SeckillApp) {
-		if publisher != nil {
-			app.jobs = &paymentTimeoutDispatcher{publisher: publisher, delay: delay}
-		}
-	}
+	return WithPaymentJob(publisher, job.Policy{Queue: "seckill.payment.timeout", Delay: delay, Timeout: 20 * time.Second, Concurrency: 1, MaxAttempts: 1})
 }
 
 // WithTraceResults 配置追踪结果存储

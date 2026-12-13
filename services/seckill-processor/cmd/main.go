@@ -13,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
-	commonlogs "github.com/Martindeeepdark/go-common/logs"
 	"github.com/Martindeeepdark/go-common/eventbus"
+	"github.com/Martindeeepdark/go-common/job"
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
 	"github.com/Martindeeepdark/go-common/snowflake"
 	"github.com/go-kratos/kratos/v2/registry"
 	goredis "github.com/redis/go-redis/v9"
@@ -28,14 +30,13 @@ import (
 	paymentv1 "seckill-api/payment/v1"
 	riskv1 "seckill-api/risk/v1"
 	stockv1 "seckill-api/stock/v1"
-
 	"seckill-common/discovery"
+	commonerrors "seckill-common/errors"
 	"seckill-common/logger"
 	"seckill-common/metrics"
 	"seckill-common/rpcclient"
 	"seckill-common/traceresult"
 	"seckill-common/tracing"
-
 	"seckill-processor-service/internal/application"
 	"seckill-processor-service/internal/application/usecase"
 	processorconfig "seckill-processor-service/internal/config"
@@ -195,6 +196,8 @@ func run(configPath string) error {
 		processorStore = traceresult.NewProcessorStore(redisClient)
 	}
 
+	instanceID := instanceID()
+	var ledger *job.Store
 	switch strings.ToLower(procCfg.QueueType) {
 	case "nats":
 		natsQueue, err = queue.NewNATSMessageQueue(procCfg.NATS, log)
@@ -203,7 +206,12 @@ func run(configPath string) error {
 		}
 		defer logClose(log, "nats seckill queue", natsQueue.Close)
 		messageConsumer = natsQueue
-		natsPaymentTimeoutQueue, err = queue.NewNATSPaymentTimeoutQueue(procCfg.NATS, log)
+		if redisClient == nil {
+			return fmt.Errorf("NATS close_order requires Redis for job leases")
+		}
+		ledger = job.NewStore(redisClient, "seckill:jobs:v1", 24*time.Hour)
+		worker := job.Worker{Policy: procCfg.PaymentJob, Store: ledger, Name: "processor-" + instanceID, Permanent: commonerrors.IsTerminal}
+		natsPaymentTimeoutQueue, err = queue.NewNATSPaymentTimeoutQueue(procCfg.NATS, log, worker)
 		if err != nil {
 			return fmt.Errorf("create nats payment timeout queue: %w", err)
 		}
@@ -244,7 +252,7 @@ func run(configPath string) error {
 	)
 	var seckillOpts []application.SeckillAppOption
 	if paymentTimeoutQueue != nil {
-		seckillOpts = append(seckillOpts, application.WithPaymentTimeouts(paymentTimeoutQueue, procCfg.PaymentTimeoutDelay))
+		seckillOpts = append(seckillOpts, application.WithPaymentJob(paymentTimeoutQueue, procCfg.PaymentJob))
 	}
 	if traceResults != nil {
 		seckillOpts = append(seckillOpts, application.WithTraceResults(traceResults))
@@ -277,8 +285,6 @@ func run(configPath string) error {
 		log,
 	)
 
-	instanceID := instanceID()
-
 	// 启动健康检查 HTTP 服务，供 K8s/Docker 探活
 	var checkers []healthChecker
 	if natsQueue != nil {
@@ -295,7 +301,10 @@ func run(configPath string) error {
 	commonlogs.Infof("seckill-processor started queueType=%s consumerGroup=%s paymentTimeoutDelay=%s instanceID=%s",
 		procCfg.QueueType, procCfg.ConsumerGroup, procCfg.PaymentTimeoutDelay.String(), instanceID)
 
-	errCh := make(chan error, 3)
+	errCh := make(chan error, 4)
+	if ledger != nil {
+		go ledger.Heartbeats(ctx, job.Heartbeat{ID: "processor-" + instanceID, Queue: procCfg.PaymentJob.Queue, Concurrency: procCfg.PaymentJob.Concurrency}, func(err error) { log.Warn("processor heartbeat", "error", err) })
+	}
 
 	go func() {
 		errCh <- seckillApp.Run(ctx, procCfg.ConsumerGroup, cfg.ServiceName+"-"+instanceID)

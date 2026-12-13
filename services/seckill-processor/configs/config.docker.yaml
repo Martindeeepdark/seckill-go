@@ -35,7 +35,6 @@ discovery:
 
 processor:
   consumer_group: seckill-processor
-  payment_timeout_delay: 10m
   queue_type: nats
   queue_size: 1024
   nats:
@@ -43,8 +42,6 @@ processor:
     stream: SECKILL
     subject: seckill.order.part_in
     post_pay_subject: seckill.post_pay
-    payment_timeout_subject: seckill.payment.timeout
-    payment_timeout_retry_delay: 1s
   cache:
     detail:
       local_ttl: 2m
@@ -67,3 +64,12 @@ trace:
   enabled: false
   endpoint: otel-collector:4317
   insecure: true
+
+jobs:
+  close_order:
+    queue: seckill.payment.timeout
+    delay: 10m
+    timeout: 20s
+    max_attempts: 3
+    backoff: [1s, 5s]
+    concurrency: 4
