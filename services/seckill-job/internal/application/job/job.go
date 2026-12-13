@@ -8,14 +8,14 @@ import (
 	"sync"
 	"time"
 
+	jobs "github.com/Martindeeepdark/go-common/job"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
-
-	"seckill-job-service/internal/domain/entity"
-	"seckill-job-service/internal/domain/status"
-
 	"go.opentelemetry.io/otel/attribute"
+
 	"seckill-common/errors"
 	"seckill-common/tracing"
+	"seckill-job-service/internal/domain/entity"
+	"seckill-job-service/internal/domain/status"
 )
 
 // Config 定时任务配置
@@ -86,6 +86,8 @@ type CacheWriter interface {
 
 // Runner 定时任务执行器，负责管理和执行所有后台定时任务
 type Runner struct {
+	monitor     *jobs.Store
+	worker      string
 	cfg         Config           // 任务配置
 	activity    ActivityGateway  // 活动服务网关
 	orders      OrderGateway     // 订单服务网关
@@ -223,81 +225,81 @@ func (r *Runner) Run(ctx context.Context) error {
 	wg := &sync.WaitGroup{}
 	wg.Add(numJobs)
 
-	launchJob := func(name string, interval time.Duration, fn func(context.Context) error) {
+	launchJob := func(name string, interval time.Duration, fn task) {
 		go func() {
 			defer wg.Done()
 			errCh <- r.loop(ctx, name, interval, fn)
 		}()
 	}
 
-	launchJob("activityStatusUpdate", r.cfg.ActivityStatusCheckInterval, func(ctx context.Context) error {
+	launchJob("activityStatusUpdate", r.cfg.ActivityStatusCheckInterval, func(ctx context.Context) (int, error) {
 		result, err := r.UpdateActivityStatuses(ctx)
 		if err == nil && (result.Activated > 0 || result.Ended > 0) {
 			commonlogs.Infof("activity status job completed activated=%d ended=%d", result.Activated, result.Ended)
 		}
-		return err
+		return result.Activated + result.Ended, err
 	})
-	launchJob("cancelTimeoutOrder", r.cfg.TimeoutOrderCheckInterval, func(ctx context.Context) error {
+	launchJob("cancelTimeoutOrder", r.cfg.TimeoutOrderCheckInterval, func(ctx context.Context) (int, error) {
 		result, err := r.CloseTimeoutOrders(ctx)
 		if err == nil && result.Closed > 0 {
 			commonlogs.Infof("timeout order job completed closed=%d stockReleased=%d", result.Closed, result.StockReleased)
 		}
-		return err
+		return result.Closed, err
 	})
-	launchJob("stockRelease", r.cfg.StockReleaseCheckInterval, func(ctx context.Context) error {
+	launchJob("stockRelease", r.cfg.StockReleaseCheckInterval, func(ctx context.Context) (int, error) {
 		result, err := r.ReleaseEndedActivityKeys(ctx)
 		if err == nil && result.Activities > 0 {
 			commonlogs.Infof("stock release job completed activities=%d deleted=%d", result.Activities, result.Deleted)
 		}
-		return err
+		return result.Deleted, err
 	})
-	launchJob("activityDataCleanup", r.cfg.ActivityDataCleanupInterval, func(ctx context.Context) error {
+	launchJob("activityDataCleanup", r.cfg.ActivityDataCleanupInterval, func(ctx context.Context) (int, error) {
 		result, err := r.CleanupExpiredActivityData(ctx)
 		if err == nil && result.Activities > 0 {
 			commonlogs.Infof("activity data cleanup job completed activities=%d deleted=%d", result.Activities, result.Deleted)
 		}
-		return err
+		return result.Deleted, err
 	})
-	launchJob("riskUserCleanup", r.cfg.RiskUserCleanupInterval, func(ctx context.Context) error {
+	launchJob("riskUserCleanup", r.cfg.RiskUserCleanupInterval, func(ctx context.Context) (int, error) {
 		result, err := r.CleanupExpiredRiskUsers(ctx)
 		if err == nil && result.Deleted > 0 {
 			commonlogs.Infof("risk user cleanup job completed deleted=%d", result.Deleted)
 		}
-		return err
+		return result.Deleted, err
 	})
-	launchJob("dailyStatistics", r.cfg.DailyStatisticsInterval, func(ctx context.Context) error {
-		_, err := r.DailyStatistics(ctx)
-		return err
+	launchJob("dailyStatistics", r.cfg.DailyStatisticsInterval, func(ctx context.Context) (int, error) {
+		result, err := r.DailyStatistics(ctx)
+		return result.TotalCount, err
 	})
-	launchJob("cacheWarmup", r.cfg.CacheWarmupInterval, func(ctx context.Context) error {
+	launchJob("cacheWarmup", r.cfg.CacheWarmupInterval, func(ctx context.Context) (int, error) {
 		result, err := r.WarmupActivityCache(ctx)
 		if err == nil && result.Warmed > 0 {
 			commonlogs.Infof("activity cache warmup job completed warmed=%d active=%d upcoming=%d", result.Warmed, result.Active, result.Upcoming)
 		}
-		return err
+		return result.Warmed, err
 	})
-	launchJob("cacheRefresh", r.cfg.CacheRefreshInterval, func(ctx context.Context) error {
+	launchJob("cacheRefresh", r.cfg.CacheRefreshInterval, func(ctx context.Context) (int, error) {
 		result, err := r.RefreshActivityCache(ctx)
 		if err == nil && result.Refreshed > 0 {
 			commonlogs.Infof("activity cache refresh job completed refreshed=%d active=%d", result.Refreshed, result.Active)
 		}
-		return err
+		return result.Refreshed, err
 	})
-	launchJob("paymentReconcile", r.cfg.PaymentReconcileInterval, func(ctx context.Context) error {
+	launchJob("paymentReconcile", r.cfg.PaymentReconcileInterval, func(ctx context.Context) (int, error) {
 		result, err := r.ReconcilePayments(ctx)
 		if err == nil && result.Checked > 0 {
 			commonlogs.Infof("payment reconcile job completed activities=%d checked=%d compensated=%d mismatchCount=%d",
 				result.Activities, result.Checked, result.Compensated, result.MismatchCount)
 		}
-		return err
+		return result.Checked, err
 	})
-	launchJob("orderSyncCheck", r.cfg.OrderSyncCheckInterval, func(ctx context.Context) error {
+	launchJob("orderSyncCheck", r.cfg.OrderSyncCheckInterval, func(ctx context.Context) (int, error) {
 		result, err := r.CheckOrderSync(ctx)
 		if err == nil && result.Checked > 0 {
 			commonlogs.Infof("order sync check job completed activities=%d checked=%d compensated=%d mismatchCount=%d",
 				result.Activities, result.Checked, result.Compensated, result.MismatchCount)
 		}
-		return err
+		return result.Checked, err
 	})
 
 	select {
@@ -768,11 +770,40 @@ func (r *Runner) syncOrderRequest(order entity.Order) entity.SyncOrderRequest {
 	}
 }
 
+type task func(context.Context) (int, error)
+
+func WithMonitor(m *jobs.Store, worker string) Option {
+	return func(r *Runner) { r.monitor = m; r.worker = worker }
+}
+
+// Monitoring is best effort. It must not stop periodic maintenance.
+func (r *Runner) observe(ctx context.Context, row jobs.Record, interval time.Duration) {
+	if r.monitor == nil {
+		return
+	}
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	var err error
+	if row.State == jobs.Pending {
+		err = r.monitor.Schedule(save, row.Name, row, interval)
+	} else {
+		err = r.monitor.Observe(save, row, interval)
+	}
+	if err != nil {
+		commonlogs.Warnf("record scheduled job %s: %v", row.Name, err)
+	}
+}
+
 // 每次触发产生单独的根 span，首轮执行和周期执行共享相同的观测逻辑。
-func (r *Runner) runOnce(ctx context.Context, name string, fn func(context.Context) error) (err error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "job."+name, "")
+func (r *Runner) runOnce(ctx context.Context, name string, interval time.Duration, fn task) (err error) {
+	ctx, span, tid := tracing.StartSpan(ctx, "job."+name, "")
+	row := jobs.Record{Name: name, Worker: r.worker, TraceID: tid, State: jobs.Running, StartedAt: time.Now()}
+	r.observe(ctx, row, interval)
 	outcome, reason := "succeeded", ""
 	defer func() {
+		if recover() != nil {
+			err = fmt.Errorf("panic in scheduled job %s", name)
+		}
 		spanErr := err
 		switch {
 		case stderrors.Is(err, errors.ErrCircuitOpen):
@@ -784,18 +815,30 @@ func (r *Runner) runOnce(ctx context.Context, name string, fn func(context.Conte
 		if reason != "" {
 			span.SetAttributes(attribute.String("job.skip_reason", reason))
 		}
+		span.SetAttributes(attribute.Int("job.processed", row.Processed))
 		tracing.EndSpan(span, spanErr)
+		row.DurationMS = time.Since(row.StartedAt).Milliseconds()
+		row.State = outcome
+		row.Error = reason
+		if spanErr != nil {
+			row.Error = spanErr.Error()[:min(512, len(spanErr.Error()))]
+		}
+		r.observe(ctx, row, interval)
 	}()
 	if (name == "cacheWarmup" || name == "cacheRefresh") && (r.cacheWriter == nil || r.activity == nil) {
 		outcome, reason = "skipped", "missing_cache_dependency"
 		return nil
 	}
-	return fn(ctx)
+	row.Processed, err = fn(ctx)
+	return err
 }
 
-func (r *Runner) loop(ctx context.Context, name string, interval time.Duration, fn func(context.Context) error) error {
+func (r *Runner) loop(ctx context.Context, name string, interval time.Duration, fn task) error {
+	if !r.cfg.RunOnStart {
+		r.observe(ctx, jobs.Record{Name: name, Worker: r.worker, Queue: "schedule", State: jobs.Pending, Next: time.Now().Add(interval)}, interval)
+	}
 	if r.cfg.RunOnStart {
-		if err := r.runOnce(ctx, name, fn); err != nil {
+		if err := r.runOnce(ctx, name, interval, fn); err != nil {
 			if stderrors.Is(err, errors.ErrCircuitOpen) {
 				commonlogs.Warnf("熔断器打开，跳过首轮任务 job=%s", name)
 			} else {
@@ -810,7 +853,7 @@ func (r *Runner) loop(ctx context.Context, name string, interval time.Duration, 
 		case <-ctx.Done():
 			return fmt.Errorf("job %s context done: %w", name, ctx.Err())
 		case <-ticker.C:
-			if err := r.runOnce(ctx, name, fn); err != nil {
+			if err := r.runOnce(ctx, name, interval, fn); err != nil {
 				if stderrors.Is(err, errors.ErrCircuitOpen) {
 					commonlogs.Warnf("熔断器打开，跳过本轮任务 job=%s", name)
 				} else {
