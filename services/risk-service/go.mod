@@ -1,9 +1,9 @@
 module seckill-risk-service
 
-go 1.24.0
+go 1.25.0
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.0
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261213142334-9a53bc420a61
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/redis/go-redis/v9 v9.20.0
 	google.golang.org/grpc v1.81.1
@@ -13,6 +13,7 @@ require (
 )
 
 require (
+	github.com/allegro/bigcache/v3 v3.1.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coreos/go-semver v0.3.0 // indirect
