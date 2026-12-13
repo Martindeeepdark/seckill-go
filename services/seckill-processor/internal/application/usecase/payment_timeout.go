@@ -39,7 +39,7 @@ type PaymentGateway interface {
 // HandlePaymentTimeout 支付超时处理 Use Case
 // 从 PaymentTimeoutProcessor.Handle() 提取的完整业务流程：
 // 1. 查询订单状态
-// 2. 如果订单不是待支付状态，直接返回
+// 2. 待支付订单走关单流程，已关闭订单恢复未完成的补偿
 // 3. 查询支付状态，如果已支付则标记订单为已支付
 // 4. 如果未支付，关闭订单、释放库存、关闭支付
 type HandlePaymentTimeout struct {
@@ -81,13 +81,17 @@ func (uc *HandlePaymentTimeout) Execute(ctx context.Context, task model.PaymentT
 		}
 		return fmt.Errorf("terminal: %w", commonerrors.WrapTerminal(fmt.Errorf("get order %s: %w", orderNo, err)))
 	}
-	if order.Status != status.OrderPending {
+	if order.Status != status.OrderPending && order.Status != status.OrderClosed {
 		return nil
 	}
 
 	// 2. 检查是否已支付（可能在超时前已支付）
 	query, err := uc.payments.QueryPayment(ctx, orderNo)
 	if err == nil && query.PayStatus == status.PayStatusPaid {
+		if order.Status == status.OrderClosed {
+			// 关闭订单后才发现支付成功，不能直接释放库存或重复标记支付。
+			return commonerrors.WrapTerminal(fmt.Errorf("closed order %s has completed payment; reconcile transaction %s", orderNo, query.TransactionNo))
+		}
 		paidAt := query.PaidAt
 		if paidAt == nil {
 			now := time.Now()
@@ -112,11 +116,13 @@ func (uc *HandlePaymentTimeout) Execute(ctx context.Context, task model.PaymentT
 		}
 	}
 
+	// 关单成功后，释放库存或关闭支付仍可能失败。重投要从补偿步骤继续。
+	if order.Status == status.OrderClosed {
+		return uc.finishClosed(ctx, orderNo, order)
+	}
+
 	// 3. 关闭订单
-	if err := uc.orders.CloseOrder(ctx, orderNo); err != nil {
-		if isInvalidStateError(err) {
-			return nil
-		}
+	if err := uc.orders.CloseOrder(ctx, orderNo); err != nil && !isInvalidStateError(err) {
 		if commonerrors.IsTemporaryRPCError(err) {
 			return fmt.Errorf("close order %s: temporary rpc error, will retry: %w", orderNo, err)
 		}
@@ -135,6 +141,11 @@ func (uc *HandlePaymentTimeout) Execute(ctx context.Context, task model.PaymentT
 		return nil
 	}
 
+	return uc.finishClosed(ctx, orderNo, order)
+}
+
+// 重试会重复调用两个下游，库存按订单号幂等，支付已关闭时允许重复关闭。
+func (uc *HandlePaymentTimeout) finishClosed(ctx context.Context, orderNo string, order model.OrderInfo) error {
 	// 5. 释放库存
 	if err := uc.stock.ReleaseStock(ctx, order.ActivityNo, order.SKUNo, order.UserID, order.Quantity, orderNo); err != nil {
 		if commonerrors.IsTemporaryRPCError(err) {

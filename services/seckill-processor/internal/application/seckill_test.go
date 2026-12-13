@@ -199,7 +199,7 @@ func newTestSeckillService(orderErr error) *domainservice.SeckillService {
 		&appFakeRisk{},
 		&appFakeOrders{err: orderErr},
 		eventbus.NewEventBus(),
-		identity.SnowflakeIDGenerator{},
+		testOrderIDs{},
 		identity.RPCTemporaryChecker{},
 		slog.Default(),
 	)
@@ -285,7 +285,7 @@ func TestHandleSeckillReleasesTraceAndReturnsErrorForTemporaryRPCFailure(t *test
 		&appFakeRisk{},
 		&appFakeOrders{err: status.Error(codes.Unavailable, "order service unavailable")},
 		bus,
-		identity.SnowflakeIDGenerator{},
+		testOrderIDs{},
 		identity.RPCTemporaryChecker{},
 		slog.Default(),
 	)
@@ -449,3 +449,9 @@ func appOpenActivity() model.ActivityInfo {
 		PurchaseLimit: 5,
 	}
 }
+
+
+// Application tests exercise order handling without relying on host networking.
+type testOrderIDs struct{}
+
+func (testOrderIDs) NextOrderNo() string { return "O1234567890" }

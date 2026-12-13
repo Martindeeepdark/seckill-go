@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
 	"github.com/Martindeeepdark/go-common/eventbus"
+	"github.com/Martindeeepdark/go-common/snowflake"
 	"github.com/go-kratos/kratos/v2/registry"
 	goredis "github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
@@ -68,6 +70,19 @@ func run(configPath string) error {
 	cfg, procCfg, rpcCfg, err := processorconfig.Load(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
+	}
+
+	// 在消费消息前验证机器 ID，防止首单触发初始化失败。每个实例应配置唯一 ID。
+	var opts []snowflake.Option
+	if raw, ok := os.LookupEnv("SNOWFLAKE_MACHINE_ID"); ok {
+		id, err := strconv.ParseUint(raw, 10, 16)
+		if err != nil {
+			return fmt.Errorf("invalid SNOWFLAKE_MACHINE_ID: %w", err)
+		}
+		opts = append(opts, snowflake.WithMachineID(func() (uint16, error) { return uint16(id), nil }))
+	}
+	if err := snowflake.InitDefault(opts...); err != nil {
+		return fmt.Errorf("init order ID generator: %w", err)
 	}
 
 	if err := logger.Init(cfg); err != nil {

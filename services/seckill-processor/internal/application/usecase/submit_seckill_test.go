@@ -59,7 +59,7 @@ func newTestSeckillServiceForUseCase(orderErr error) *domainservice.SeckillServi
 		&fakeRisk{},
 		&fakeOrders{err: orderErr},
 		nil,
-		identity.SnowflakeIDGenerator{},
+		testOrderIDs{},
 		identity.RPCTemporaryChecker{},
 		slog.Default(),
 	)
@@ -239,3 +239,9 @@ func openActivity() model.ActivityInfo {
 
 // 编译期断言:确保 *fakeProcessorStore 实现 ProcessorStore 接口
 var _ ProcessorStore = (*fakeProcessorStore)(nil)
+
+
+// Application tests exercise order handling without relying on host networking.
+type testOrderIDs struct{}
+
+func (testOrderIDs) NextOrderNo() string { return "O1234567890" }
