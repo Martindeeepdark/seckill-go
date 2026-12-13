@@ -3,7 +3,7 @@ module seckill-risk-service
 go 1.25.0
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.1-0.20261213142334-9a53bc420a61
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261213143408-77fab8c6b055
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/redis/go-redis/v9 v9.20.0
 	google.golang.org/grpc v1.81.1
