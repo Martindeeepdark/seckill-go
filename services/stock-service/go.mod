@@ -1,6 +1,6 @@
 module seckill-stock-service
 
-go 1.24.0
+go 1.25.0
 
 replace (
 	seckill-api => ../../api
@@ -8,7 +8,7 @@ replace (
 )
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.0
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261213142334-9a53bc420a61
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/nats-io/nats.go v1.52.0
 	github.com/redis/go-redis/v9 v9.20.0
