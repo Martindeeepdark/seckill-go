@@ -40,6 +40,7 @@ import (
 	"seckill-processor-service/internal/application"
 	"seckill-processor-service/internal/application/usecase"
 	processorconfig "seckill-processor-service/internal/config"
+	"seckill-processor-service/internal/dashboard"
 	domainservice "seckill-processor-service/internal/domain/service"
 	"seckill-processor-service/internal/infrastructure/cache"
 	"seckill-processor-service/internal/infrastructure/gateway"
@@ -302,6 +303,13 @@ func run(configPath string) error {
 		procCfg.QueueType, procCfg.ConsumerGroup, procCfg.PaymentTimeoutDelay.String(), instanceID)
 
 	errCh := make(chan error, 4)
+	if os.Getenv("JOB_DASHBOARD_TOKEN") != "" {
+		if ledger == nil {
+			return fmt.Errorf("job dashboard requires NATS and Redis")
+		}
+		console := dashboard.Console{Store: ledger, Broker: natsPaymentTimeoutQueue, Queue: procCfg.PaymentJob.Queue, Group: procCfg.ConsumerGroup}
+		go func() { errCh <- console.Serve(ctx) }()
+	}
 	if ledger != nil {
 		go ledger.Heartbeats(ctx, job.Heartbeat{ID: "processor-" + instanceID, Queue: procCfg.PaymentJob.Queue, Concurrency: procCfg.PaymentJob.Concurrency}, func(err error) { log.Warn("processor heartbeat", "error", err) })
 	}
