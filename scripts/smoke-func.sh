@@ -16,6 +16,11 @@ STOCK_SEED="${STOCK_SEED:-100}"
 REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
 TRACE_ID="${TRACE_ID:-}"
 
+if [[ ! "$STOCK_SEED" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "STOCK_SEED must be a nonnegative integer" >&2
+    exit 1
+fi
+
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 
@@ -127,8 +132,8 @@ seed_stock() {
 	if [[ "$SEED_STOCK" != "1" ]]; then
 		return
 	fi
-	local stock_key="seckill:stock:${ACTIVITY_NO}:${SKU_NO}"
-	local purchase_key="seckill:purchase:${USER_ID}:${ACTIVITY_NO}:${SKU_NO}"
+	local stock_key="seckill:product:sku:stock:${ACTIVITY_NO}:${SKU_NO}"
+	local purchase_key="seckill:user:purchase:limit:${USER_ID}:${ACTIVITY_NO}:${SKU_NO}"
 	if redis_cmd SET "$stock_key" "$STOCK_SEED" && redis_cmd DEL "$purchase_key"; then
 		log "seeded Redis stock $stock_key=$STOCK_SEED"
 		return

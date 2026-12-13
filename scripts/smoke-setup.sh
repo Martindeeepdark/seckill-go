@@ -13,6 +13,11 @@ ADMIN_TOKEN="${ADMIN_TOKEN:-}"
 HEALTH_ATTEMPTS="${HEALTH_ATTEMPTS:-30}"
 HEALTH_INTERVAL="${HEALTH_INTERVAL:-1}"
 
+if [[ ! "$STOCK_SEED" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "STOCK_SEED must be a nonnegative integer" >&2
+    exit 1
+fi
+
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 
@@ -68,7 +73,7 @@ admin_post "$BASE_URL/api/admin/activities" "$activity_body" "$tmpdir/activity.j
 log "activity $ACTIVITY_NO created (or already exists)"
 
 # 添加 SKU
-sku_body="{\"skuNo\":\"$SKU_NO\",\"skuName\":\"smoke-test-sku\",\"seckillPrice\":99,\"originalPrice\":199,\"activityStock\":99999,\"limitQuantity\":5}"
+sku_body="{\"skuNo\":\"$SKU_NO\",\"skuName\":\"smoke-test-sku\",\"seckillPrice\":99,\"originalPrice\":199,\"activityStock\":$STOCK_SEED,\"limitQuantity\":5}"
 admin_post "$BASE_URL/api/admin/activities/$ACTIVITY_NO/products" "$sku_body" "$tmpdir/sku.json"
 log "sku $SKU_NO added to activity $ACTIVITY_NO"
 
@@ -89,8 +94,8 @@ redis_cmd() {
     fi
     return 1
 }
-if redis_cmd SET "seckill:stock:${ACTIVITY_NO}:${SKU_NO}" "$STOCK_SEED"; then
-    log "redis stock seeded: seckill:stock:${ACTIVITY_NO}:${SKU_NO}=$STOCK_SEED"
+if redis_cmd SET "seckill:product:sku:stock:${ACTIVITY_NO}:${SKU_NO}" "$STOCK_SEED"; then
+    log "redis stock seeded: seckill:product:sku:stock:${ACTIVITY_NO}:${SKU_NO}=$STOCK_SEED"
 else
     log "WARNING: redis-cli unavailable, stock not seeded (set REDIS_ADDR or run docker compose up)"
 fi
