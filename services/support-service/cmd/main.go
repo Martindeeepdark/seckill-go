@@ -13,6 +13,7 @@ import (
 	orderv1 "seckill-api/order/v1"
 	commconfig "seckill-common/config"
 	"seckill-common/discovery"
+	commidentity "seckill-common/identity"
 	comminterceptor "seckill-common/interceptor"
 	commlogger "seckill-common/logger"
 	"seckill-common/rpcclient"
@@ -46,6 +47,9 @@ func start(configPath string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
+	if err := commidentity.InitSnowflake(); err != nil {
+		return err
+	}
 	if err := commlogger.Init(cfg); err != nil {
 		return fmt.Errorf("init logger: %w", err)
 	}
