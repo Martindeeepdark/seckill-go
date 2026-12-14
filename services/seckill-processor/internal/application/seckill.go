@@ -10,9 +10,6 @@ import (
 	"github.com/Martindeeepdark/go-common/eventbus"
 	"github.com/Martindeeepdark/go-common/job"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
-	"go.opentelemetry.io/otel/trace"
-
-	"seckill-common/tracing"
 	"seckill-processor-service/internal/application/usecase"
 	"seckill-processor-service/internal/config"
 	domainevent "seckill-processor-service/internal/domain/event"
@@ -108,30 +105,13 @@ func (app *SeckillApp) Run(ctx context.Context, group string, consumerName strin
 }
 
 // HandleSeckill 处理秒杀消息
-// 负责 tracing + 调用 Use Case
 func (app *SeckillApp) HandleSeckill(ctx context.Context, message model.SeckillMessage) error {
-	var spanErr error
-	ctx, span, requestTraceID := tracing.StartSpan(ctx, "seckill.processor.process", message.RequestTraceID, trace.WithSpanKind(trace.SpanKindConsumer))
-	defer func() {
-		tracing.EndSpan(span, spanErr)
-	}()
-
-	// 标准化 RequestTraceID（由处理器层负责，不进入 Use Case）
-	if message.RequestTraceID == "" {
-		message.RequestTraceID = requestTraceID
-	}
-
-	if err := app.submitSeckill.Execute(ctx, message); err != nil {
-		spanErr = err
-		return err
-	}
-	return nil
+	return app.submitSeckill.Execute(ctx, message)
 }
 
 // onOrderCreated 处理订单创建事件
 // 发布支付超时任务并标记追踪结果为成功
-func (app *SeckillApp) onOrderCreated(created domainevent.OrderCreated) {
-	ctx, _ := tracing.ContextFromParent(context.Background(), created.TraceParent, "", created.RequestTraceID)
+func (app *SeckillApp) onOrderCreated(ctx context.Context, created domainevent.OrderCreated) {
 	if app.jobs != nil {
 		if err := app.jobs.Dispatch(ctx, PaymentTimeoutJob{OrderNo: created.OrderNo, CreatedAt: created.CreatedAt}); err != nil {
 			commonlogs.CtxWarnf(ctx, "publish payment timeout task failed orderNo=%s error=%v", created.OrderNo, err)
@@ -142,8 +122,7 @@ func (app *SeckillApp) onOrderCreated(created domainevent.OrderCreated) {
 
 // onSeckillRejected 处理秒杀拒绝事件
 // 标记追踪结果为失败
-func (app *SeckillApp) onSeckillRejected(rejected domainevent.SeckillRejected) {
-	ctx := tracing.WithTraceID(context.Background(), rejected.RequestTraceID)
+func (app *SeckillApp) onSeckillRejected(ctx context.Context, rejected domainevent.SeckillRejected) {
 	app.markTraceFail(ctx, rejected.TraceID, rejected.Reason)
 }
 

@@ -4,9 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	oteltrace "go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
@@ -15,11 +12,7 @@ import (
 
 func TestTraceUnaryClientInterceptorPropagatesTraceMetadata(t *testing.T) {
 	traceID := "11111111111111111111111111111111"
-	previous := otel.GetTracerProvider()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()))
-	otel.SetTracerProvider(tp)
-	defer func() { otel.SetTracerProvider(previous); _ = tp.Shutdown(context.Background()) }()
-	ctx := tracing.WithTraceID(context.Background(), traceID)
+	ctx, _ := tracing.ContextFromParent(context.Background(), "00-"+traceID+"-3333333333333333-01", "", "")
 	ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", "stale", "tenant", "test")
 
 	var captured metadata.MD
@@ -74,12 +67,8 @@ func TestContextFromIncomingMetadataRestoresTraceParentSpanContext(t *testing.T)
 	if got != traceID {
 		t.Fatalf("trace ID = %q, want %q", got, traceID)
 	}
-	spanContext := oteltrace.SpanContextFromContext(ctx)
-	if !spanContext.IsRemote() {
-		t.Fatal("span context should be remote")
-	}
-	if spanContext.SpanID().String() != spanID {
-		t.Fatalf("parent spanID = %q, want %q", spanContext.SpanID().String(), spanID)
+	if tracing.TraceParent(ctx) != traceparent {
+		t.Fatal("parent lost")
 	}
 }
 

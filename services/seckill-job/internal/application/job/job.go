@@ -10,10 +10,8 @@ import (
 
 	jobs "github.com/Martindeeepdark/go-common/job"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
-	"go.opentelemetry.io/otel/attribute"
 
 	"seckill-common/errors"
-	"seckill-common/tracing"
 	"seckill-job-service/internal/domain/entity"
 	"seckill-job-service/internal/domain/status"
 )
@@ -87,6 +85,7 @@ type CacheWriter interface {
 
 // Runner 定时任务执行器，负责管理和执行所有后台定时任务
 type Runner struct {
+	begin       func(context.Context, *jobs.Record) (context.Context, func(error))
 	monitor     *jobs.Store
 	worker      string
 	cfg         Config           // 任务配置
@@ -795,34 +794,37 @@ func (r *Runner) observe(ctx context.Context, row jobs.Record, interval time.Dur
 	}
 }
 
-// 每次触发产生单独的根 span，首轮执行和周期执行共享相同的观测逻辑。
+func WithRunHook(begin func(context.Context, *jobs.Record) (context.Context, func(error))) Option {
+	return func(r *Runner) { r.begin = begin }
+}
 func (r *Runner) runOnce(ctx context.Context, name string, interval time.Duration, fn task) (err error) {
-	ctx, span, tid := tracing.StartSpan(ctx, "job."+name, "")
-	row := jobs.Record{Name: name, Worker: r.worker, TraceID: tid, State: jobs.Running, StartedAt: time.Now()}
+
+	row := jobs.Record{Name: name, Worker: r.worker, State: jobs.Running, StartedAt: time.Now()}
+	var finish func(error)
+	if r.begin != nil {
+		ctx, finish = r.begin(ctx, &row)
+	}
 	r.observe(ctx, row, interval)
 	outcome, reason := "succeeded", ""
 	defer func() {
 		if recover() != nil {
 			err = fmt.Errorf("panic in scheduled job %s", name)
 		}
-		spanErr := err
+		runErr := err
 		switch {
 		case stderrors.Is(err, errors.ErrCircuitOpen):
-			outcome, reason, spanErr = "skipped", "circuit_open", nil
+			outcome, reason, runErr = "skipped", "circuit_open", nil
 		case err != nil:
 			outcome = "failed"
 		}
-		span.SetAttributes(attribute.String("job.outcome", outcome))
-		if reason != "" {
-			span.SetAttributes(attribute.String("job.skip_reason", reason))
-		}
-		span.SetAttributes(attribute.Int("job.processed", row.Processed))
-		tracing.EndSpan(span, spanErr)
 		row.DurationMS = time.Since(row.StartedAt).Milliseconds()
 		row.State = outcome
 		row.Error = reason
-		if spanErr != nil {
-			row.Error = spanErr.Error()[:min(512, len(spanErr.Error()))]
+		if runErr != nil {
+			row.Error = runErr.Error()[:min(512, len(runErr.Error()))]
+		}
+		if finish != nil {
+			finish(runErr)
 		}
 		r.observe(ctx, row, interval)
 	}()

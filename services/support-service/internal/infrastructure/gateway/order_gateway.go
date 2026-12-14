@@ -52,6 +52,9 @@ func (g *OrderGateway) getOrder(ctx context.Context, orderNo string) (entity.Ord
 		Status:        order.GetStatus(),
 		TransactionNo: order.GetTransactionNo(),
 	}
+	if order.GetCreatedAt() != nil {
+		result.CreatedAt = order.GetCreatedAt().AsTime()
+	}
 	if order.GetPaidAt() != nil {
 		paidAt := order.GetPaidAt().AsTime()
 		result.PaidAt = &paidAt

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"seckill-common/tracing"
+	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 
@@ -72,7 +74,8 @@ func (q *RedisPostPayQueue) ConsumePostPayTasks(ctx context.Context, consumer st
 						continue
 					}
 				}
-				if err := handler(ctx, task); err != nil {
+				msgCtx, _ := tracing.EnsureTraceID(ctx, task.RequestTraceID)
+				if err := tracing.Consume(msgCtx, "support.post_pay.handle", time.Time{}, task, handler); err != nil {
 					if q.logger != nil {
 						q.logger.Warn("post-pay handler failed, skipping ack", "error", err, "msgID", msg.ID)
 					}
@@ -88,6 +91,9 @@ func (q *RedisPostPayQueue) ConsumePostPayTasks(ctx context.Context, consumer st
 
 // PublishPostPayTask 发布支付后任务（供外部使用的辅助方法）
 func (q *RedisPostPayQueue) PublishPostPayTask(ctx context.Context, task model.PostPayTask) error {
+	if task.RequestTraceID == "" {
+		task.RequestTraceID = tracing.TraceID(ctx)
+	}
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal post-pay task: %w", err)

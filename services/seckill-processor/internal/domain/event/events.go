@@ -15,22 +15,19 @@ const (
 // OrderCreated 订单创建事件
 // 在处理器创建待支付订单后发布
 type OrderCreated struct {
-	TraceParent    string    // 本地事件携带的父节点
-	CreatedAt      time.Time // 重复投递使用原订单创建时间
-	OrderNo        string    // 订单号
-	UserID         int64     // 用户 ID
-	ActivityNo     string    // 活动编号
-	SKUNo          string    // 商品 SKU 编号
-	Quantity       int64     // 购买数量
-	PayAmount      int64     // 支付金额
-	TraceID        string    // 追踪 ID
-	RequestTraceID string    // 请求追踪 ID
+	CreatedAt  time.Time // 重复投递使用原订单创建时间
+	OrderNo    string    // 订单号
+	UserID     int64     // 用户 ID
+	ActivityNo string    // 活动编号
+	SKUNo      string    // 商品 SKU 编号
+	Quantity   int64     // 购买数量
+	PayAmount  int64     // 支付金额
+	TraceID    string    // 追踪 ID
 }
 
 // SeckillRejected 秒杀拒绝事件
 // 当秒杀消息被业务规则拒绝时发布
 type SeckillRejected struct {
-	TraceID        string // 追踪 ID
-	Reason         string // 拒绝原因
-	RequestTraceID string // 请求追踪 ID
+	TraceID string // 追踪 ID
+	Reason  string // 拒绝原因
 }

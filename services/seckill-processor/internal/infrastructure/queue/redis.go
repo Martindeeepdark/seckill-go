@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"seckill-common/tracing"
+	"time"
 
 	goredis "github.com/redis/go-redis/v9"
 
@@ -32,6 +34,9 @@ func NewRedisMessageQueue(client *goredis.Client, logger *slog.Logger) *RedisMes
 
 // Publish 发布秒杀消息
 func (q *RedisMessageQueue) Publish(ctx context.Context, message model.SeckillMessage) error {
+	if message.RequestTraceID == "" {
+		message.RequestTraceID = tracing.TraceID(ctx)
+	}
 	data, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("marshal seckill message: %w", err)
@@ -137,18 +142,19 @@ func (q *RedisMessageQueue) handleMessage(ctx context.Context, group string, msg
 		}
 	}
 
-	if err := handler(ctx, message); err != nil {
+	msgCtx, _ := tracing.EnsureTraceID(ctx, message.RequestTraceID)
+	if err := tracing.Consume(msgCtx, "seckill.processor.process", time.Time{}, message, handler); err != nil {
 		if commonerrors.IsTerminal(err) {
 			// 终端错误，确认消息不再重试
 			if q.logger != nil {
-				q.logger.Warn("redis seckill handler terminal error, acking", "traceId", message.TraceID, "messageId", msg.ID, "error", err)
+				q.logger.WarnContext(msgCtx, "redis seckill handler terminal error, acking", "queueToken", message.TraceID, "messageId", msg.ID, "error", err)
 			}
 			q.ack(ctx, group, msg.ID, "ack terminal seckill message")
 			return
 		}
 		// 非终端错误，消息保留在 pending 列表中等待重新处理
 		if q.logger != nil {
-			q.logger.Warn("redis seckill handler failed, leaving message pending", "traceId", message.TraceID, "messageId", msg.ID, "error", err)
+			q.logger.WarnContext(msgCtx, "redis seckill handler failed, leaving message pending", "queueToken", message.TraceID, "messageId", msg.ID, "error", err)
 		}
 		return
 	}

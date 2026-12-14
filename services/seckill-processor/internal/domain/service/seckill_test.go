@@ -164,17 +164,17 @@ type recordingEvents struct {
 }
 
 func (e *recordingEvents) Publish(topic string, args ...interface{}) {
-	if len(args) != 1 {
+	if len(args) != 2 {
 		return
 	}
 	switch topic {
 	case event.TopicOrderCreated:
-		created, ok := args[0].(event.OrderCreated)
+		created, ok := args[1].(event.OrderCreated)
 		if ok {
 			e.created = append(e.created, created)
 		}
 	case event.TopicSeckillRejected:
-		rejected, ok := args[0].(event.SeckillRejected)
+		rejected, ok := args[1].(event.SeckillRejected)
 		if ok {
 			e.rejected = append(e.rejected, rejected)
 		}

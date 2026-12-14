@@ -33,7 +33,7 @@ func (h *SeckillHandler) Register(router *gin.Engine) {
 	router.GET("/api/activities/:activityNo", h.activity)
 	router.GET("/api/seckill/activity/:activityNo", h.seckillActivity)
 	router.GET("/api/seckill/product/:activityNo", h.seckillProducts)
-	router.GET("/api/orders/:orderNo", h.order)
+	router.GET("/api/orders/:orderNo", requireUser(), h.order)
 
 	seckill := router.Group("/api/seckill", requireUser())
 	seckill.GET("/pre-check", h.preCheck)
@@ -121,6 +121,10 @@ func (h *SeckillHandler) order(c *gin.Context) {
 		fail(c, http.StatusNotFound, "not_found", "订单不存在")
 		return
 	}
+	if order == nil || order.UserID != userID(c) {
+		fail(c, 404, "not_found", "订单不存在")
+		return
+	}
 	ok(c, order)
 }
 
@@ -187,7 +191,7 @@ func (h *SeckillHandler) partIn(c *gin.Context) {
 		requestIP,
 		req.MachineToken,
 		req.Quantity,
-			runID,
+		runID,
 	)
 	if err != nil {
 		failRPC(c, err)
@@ -222,6 +226,13 @@ func (h *SeckillHandler) checkQueue(c *gin.Context) {
 		if err != nil {
 			failRPC(c, err)
 			return
+		}
+		if result.OrderNo != "" {
+			order, err := h.app.Order(c.Request.Context(), result.OrderNo)
+			if err != nil || order == nil || order.UserID != uid {
+				fail(c, 404, "not_found", "订单不存在")
+				return
+			}
 		}
 		ok(c, result)
 		return

@@ -17,7 +17,7 @@ build_binary() {
   local svc=$1
   echo "==> 编译 $svc"
   local output="$PWD/$BUILDDIR/$svc"
-  (cd "services/$svc" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+  (cd "services/$svc" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="${BUILD_GOARCH:-amd64}" \
     go build -mod=readonly -ldflags "$LDFLAGS" -o "$output" ./cmd)
 }
 

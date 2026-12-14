@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"seckill-common/tracing"
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
 
 	"seckill-gateway-service/internal/config"
 )
@@ -24,13 +24,13 @@ func TestWorkerPoolProcessEventRestoresTraceContext(t *testing.T) {
 		slog.Default(),
 	)
 
-	traceID := tracing.NewTraceID()
-	pool.processEvent(context.Background(), PartInEvent{
+	traceID := "0123456789abcdef0123456789abcdef"
+	pool.processEvent(commonlogs.WithTraceID(context.Background(), traceID), PartInEvent{
 		UserID:      7,
 		ActivityNo:  "A1",
 		SkuNo:       "S1",
 		Quantity:    1,
-		TraceID:     traceID,
+		TraceID:     "purchase",
 		MachinePass: true,
 	}, 1)
 
@@ -40,8 +40,8 @@ func TestWorkerPoolProcessEventRestoresTraceContext(t *testing.T) {
 	if len(publisher.events) != 1 {
 		t.Fatalf("published events = %d, want 1", len(publisher.events))
 	}
-	if publisher.events[0].TraceID != traceID {
-		t.Fatalf("published event traceID = %q, want %q", publisher.events[0].TraceID, traceID)
+	if publisher.events[0].TraceID != "purchase" {
+		t.Fatalf("published event token = %q, want purchase", publisher.events[0].TraceID)
 	}
 }
 
@@ -99,9 +99,9 @@ func TestSeckillAppWithWorkerPoolTakesFastPath(t *testing.T) {
 		slog.Default(),
 	)
 
-	traceID := tracing.NewTraceID()
+	traceID := "0123456789abcdef0123456789abcdef"
 	result, err := app.PartIn(
-		tracing.WithTraceID(context.Background(), traceID),
+		commonlogs.WithTraceID(context.Background(), traceID),
 		7, "A1", "S1", "127.0.0.1", "", 1, "",
 	)
 	if err != nil {
@@ -112,8 +112,8 @@ func TestSeckillAppWithWorkerPoolTakesFastPath(t *testing.T) {
 	if !result.Queued {
 		t.Fatalf("result.Queued = false, want true (fast path should queue immediately)")
 	}
-	if result.Token != traceID {
-		t.Fatalf("result.Token = %q, want %q", result.Token, traceID)
+	if result.Token == "" || result.Token == traceID {
+		t.Fatalf("result.Token = %q, want a token independent of %q", result.Token, traceID)
 	}
 
 	// The fast path should NOT call activity/stock/risk synchronously
@@ -233,10 +233,12 @@ func (g *trackingActivityGateway) GetActivity(ctx context.Context, no string) (*
 func (g *trackingActivityGateway) CreateActivity(context.Context, CreateActivityRequest) (*ActivityDetail, error) {
 	return g.detail, nil
 }
-func (g *trackingActivityGateway) UpdateActivity(context.Context, UpdateActivityRequest) error { return nil }
-func (g *trackingActivityGateway) EndActivity(context.Context, string) error                   { return nil }
-func (g *trackingActivityGateway) AddProduct(context.Context, AddProductRequest) error          { return nil }
-func (g *trackingActivityGateway) RemoveProduct(context.Context, string, string) error          { return nil }
+func (g *trackingActivityGateway) UpdateActivity(context.Context, UpdateActivityRequest) error {
+	return nil
+}
+func (g *trackingActivityGateway) EndActivity(context.Context, string) error           { return nil }
+func (g *trackingActivityGateway) AddProduct(context.Context, AddProductRequest) error { return nil }
+func (g *trackingActivityGateway) RemoveProduct(context.Context, string, string) error { return nil }
 
 type trackingStockGateway struct {
 	stock     int64
@@ -257,9 +259,9 @@ func (g *trackingStockGateway) Release(context.Context, string, string, string, 
 }
 
 type trackingRiskGateway struct {
-	riskUser     bool
-	isRiskCalls  int
-	mu           sync.Mutex
+	riskUser    bool
+	isRiskCalls int
+	mu          sync.Mutex
 }
 
 func (g *trackingRiskGateway) Evaluate(context.Context, int64, string) (*RiskEvaluation, error) {

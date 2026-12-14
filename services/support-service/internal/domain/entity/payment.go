@@ -15,12 +15,15 @@ type CreatePayRequest struct {
 
 // PayResult 支付结果
 type PayResult struct {
-	OrderNo    string // 订单号
-	PayChannel string // 支付渠道
-	PrepayID   string // 预支付ID
-	NonceStr   string // 随机字符串
-	TimeStamp  string // 时间戳
-	Sign       string // 签名
+	CheckoutURL   string
+	BalanceFen    int64
+	ExpiresAtUnix int64
+	OrderNo       string // 订单号
+	PayChannel    string // 支付渠道
+	PrepayID      string // 预支付ID
+	NonceStr      string // 随机字符串
+	TimeStamp     string // 时间戳
+	Sign          string // 签名
 }
 
 // PayQueryResult 支付查询结果
