@@ -21,11 +21,11 @@ import (
 
 // 领域层 Gateway 接口的类型别名
 type (
-	OrderGateway    = service.OrderGateway
-	PaymentGateway  = service.PaymentGateway
-	FreeCardGateway = service.FreeCardGateway
+	OrderGateway     = service.OrderGateway
+	PaymentGateway   = service.PaymentGateway
+	FreeCardGateway  = service.FreeCardGateway
 	OrderSyncGateway = service.OrderSyncGateway
-	MemberGateway   = service.MemberGateway
+	MemberGateway    = service.MemberGateway
 )
 
 var (
@@ -161,9 +161,23 @@ func (a *App) Prepay(ctx context.Context, userID int64, orderNo string, payChann
 	return r, nil
 }
 
+// VerifiedPayments must authenticate the callback and commit the payment before order fulfillment.
+type VerifiedPayments interface {
+	Confirm(context.Context, string, map[string]string) (paymentdomain.PayQueryResult, error)
+}
+
 // Notify 处理支付回调通知
 func (a *App) Notify(ctx context.Context, channel string, params map[string]string) error {
-	_ = channel
+	if gateway, ok := a.payments.(VerifiedPayments); ok {
+		receipt, err := gateway.Confirm(ctx, channel, params)
+		if err != nil {
+			return err
+		}
+		return a.ApplyReceipt(ctx, receipt)
+	}
+	if channel == "wallet" || channel == "alipay_sandbox" {
+		return ErrInvalidRequest
+	}
 	orderNo := strings.TrimSpace(params["orderNo"])
 	txn := strings.TrimSpace(params["transactionNo"])
 	if orderNo == "" || txn == "" {
@@ -187,7 +201,32 @@ func (a *App) Notify(ctx context.Context, channel string, params map[string]stri
 	if order.Status != status.OrderPending {
 		return nil
 	}
-	paidAt := time.Now()
+	return a.fulfill(ctx, order, txn, time.Now())
+}
+
+// ApplyReceipt also handles a missing notification discovered by a provider query.
+func (a *App) ApplyReceipt(ctx context.Context, r paymentdomain.PayQueryResult) error {
+	if _, ok := a.payments.(VerifiedPayments); !ok {
+		return nil
+	}
+	if r.PayStatus != status.PayStatusPaid || r.TransactionNo == "" || r.PaidAt == nil {
+		return ErrInvalidRequest
+	}
+	o, err := a.orders.GetOrder(ctx, r.OrderNo)
+	if err != nil {
+		return err
+	}
+	if o.Status == status.OrderPaid && o.TransactionNo == r.TransactionNo {
+		return nil
+	}
+	if o.Status != status.OrderPending {
+		return domain.ErrOrderNotPayable
+	}
+	return a.fulfill(ctx, o, r.TransactionNo, *r.PaidAt)
+}
+
+func (a *App) fulfill(ctx context.Context, order paymentdomain.Order, txn string, paidAt time.Time) error {
+	orderNo := order.OrderNo
 	if err := a.orders.MarkOrderPaid(ctx, orderNo, txn, paidAt); err != nil {
 		return fmt.Errorf("mark order paid: %w", err)
 	}

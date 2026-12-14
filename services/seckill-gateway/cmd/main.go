@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
+	"github.com/gin-gonic/gin"
 	goredis "github.com/redis/go-redis/v9"
 
 	commonconfig "seckill-common/config"
@@ -27,6 +27,7 @@ import (
 	"seckill-gateway-service/internal/infrastructure/queue"
 	"seckill-gateway-service/internal/server"
 	"seckill-gateway-service/internal/server/handler"
+	"seckill-gateway-service/internal/storefront"
 )
 
 func main() {
@@ -274,9 +275,22 @@ func start(configPath string) error {
 	var middlewares []gin.HandlerFunc
 	middlewares = append(middlewares, server.DynamicRateLimitMiddleware(runtimeConfig))
 	middlewares = append(middlewares, server.DynamicDegradeMiddleware(runtimeConfig))
-	srv := server.NewHTTPServer(cfg.HTTPAddr, log, middlewares...)
+	var browser *storefront.Store
+	var boundary gin.HandlerFunc
+	if mode := os.Getenv("STORE_DRIVER"); mode != "" {
+		browser, err = storefront.New(resultRedis, mode)
+		if err != nil {
+			return fmt.Errorf("storefront: %w", err)
+		}
+		boundary = browser.Boundary()
+	}
+	srv := server.NewServerWithBoundary(cfg.HTTPAddr, boundary, middlewares...)
 	srv.Register(handler.NewSeckillHandler(seckillApp))
-	srv.Register(handler.NewPaymentHandler(paymentApp))
+	if browser != nil {
+		srv.Register(storefront.Routes{Store: browser, Payments: paymentAdapter})
+	} else {
+		srv.Register(handler.NewPaymentHandler(paymentApp))
+	}
 	adminHandler := handler.NewAdminHandler(adminActivityApp, adminOrderApp, adminStockApp).
 		WithConfigHandler(handler.NewConfigHandler(runtimeConfig, etcdSource))
 	srv.Register(adminHandler)

@@ -31,9 +31,18 @@ type HTTPServer struct {
 
 // NewHTTPServer 创建新的 HTTP 服务器，包含链路追踪和日志中间件
 func NewHTTPServer(addr string, _ any, middlewares ...gin.HandlerFunc) *HTTPServer {
+	return NewServerWithBoundary(addr, nil, middlewares...)
+}
+
+// NewServerWithBoundary runs browser authentication before accepting trace or identity headers.
+func NewServerWithBoundary(addr string, boundary gin.HandlerFunc, middlewares ...gin.HandlerFunc) *HTTPServer {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(gin.Recovery())
+	if boundary != nil {
+		_ = engine.SetTrustedProxies(nil)
+		engine.Use(boundary)
+	}
 	engine.Use(TraceMiddleware())
 	engine.Use(RequestLogger())
 	engine.Use(middlewares...)
@@ -42,7 +51,7 @@ func NewHTTPServer(addr string, _ any, middlewares ...gin.HandlerFunc) *HTTPServ
 		server: &http.Server{
 			Addr:              addr,
 			Handler:           engine,
-			ReadHeaderTimeout: 3 * time.Second,
+			ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second,
 		},
 	}
 }

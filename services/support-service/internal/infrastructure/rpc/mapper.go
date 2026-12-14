@@ -25,7 +25,7 @@ func createPayFromPB(r *paymentv1.CreatePay) paymentdomain.CreatePayRequest {
 
 // payResultToPB 将领域支付结果转换为protobuf
 func payResultToPB(r paymentdomain.PayResult) *paymentv1.PayResult {
-	return &paymentv1.PayResult{OrderNo: r.OrderNo, PayChannel: r.PayChannel, PrepayId: r.PrepayID, NonceStr: r.NonceStr, TimeStamp: r.TimeStamp, Sign: r.Sign}
+	return &paymentv1.PayResult{OrderNo: r.OrderNo, PayChannel: r.PayChannel, PrepayId: r.PrepayID, NonceStr: r.NonceStr, TimeStamp: r.TimeStamp, Sign: r.Sign, CheckoutUrl: r.CheckoutURL, BalanceFen: r.BalanceFen, ExpiresAtUnix: r.ExpiresAtUnix}
 }
 
 // payQueryResultToPB 将领域支付查询结果转换为protobuf

@@ -116,6 +116,9 @@ type PayResult struct {
 	NonceStr      string                 `protobuf:"bytes,4,opt,name=nonce_str,json=nonceStr,proto3" json:"nonce_str,omitempty"`
 	TimeStamp     string                 `protobuf:"bytes,5,opt,name=time_stamp,json=timeStamp,proto3" json:"time_stamp,omitempty"`
 	Sign          string                 `protobuf:"bytes,6,opt,name=sign,proto3" json:"sign,omitempty"`
+	CheckoutUrl   string                 `protobuf:"bytes,7,opt,name=checkout_url,json=checkoutUrl,proto3" json:"checkout_url,omitempty"`
+	BalanceFen    int64                  `protobuf:"varint,8,opt,name=balance_fen,json=balanceFen,proto3" json:"balance_fen,omitempty"`
+	ExpiresAtUnix int64                  `protobuf:"varint,9,opt,name=expires_at_unix,json=expiresAtUnix,proto3" json:"expires_at_unix,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -190,6 +193,27 @@ func (x *PayResult) GetSign() string {
 		return x.Sign
 	}
 	return ""
+}
+
+func (x *PayResult) GetCheckoutUrl() string {
+	if x != nil {
+		return x.CheckoutUrl
+	}
+	return ""
+}
+
+func (x *PayResult) GetBalanceFen() int64 {
+	if x != nil {
+		return x.BalanceFen
+	}
+	return 0
+}
+
+func (x *PayResult) GetExpiresAtUnix() int64 {
+	if x != nil {
+		return x.ExpiresAtUnix
+	}
+	return 0
 }
 
 type PayQueryResult struct {
@@ -577,7 +601,7 @@ const file_api_payment_v1_payment_proto_rawDesc = "" +
 	"\vpay_channel\x18\x04 \x01(\tR\n" +
 	"payChannel\x12\x18\n" +
 	"\asubject\x18\x05 \x01(\tR\asubject\x127\n" +
-	"\texpire_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bexpireAt\"\xb4\x01\n" +
+	"\texpire_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bexpireAt\"\xa0\x02\n" +
 	"\tPayResult\x12\x19\n" +
 	"\border_no\x18\x01 \x01(\tR\aorderNo\x12\x1f\n" +
 	"\vpay_channel\x18\x02 \x01(\tR\n" +
@@ -586,7 +610,11 @@ const file_api_payment_v1_payment_proto_rawDesc = "" +
 	"\tnonce_str\x18\x04 \x01(\tR\bnonceStr\x12\x1d\n" +
 	"\n" +
 	"time_stamp\x18\x05 \x01(\tR\ttimeStamp\x12\x12\n" +
-	"\x04sign\x18\x06 \x01(\tR\x04sign\"\xa6\x01\n" +
+	"\x04sign\x18\x06 \x01(\tR\x04sign\x12!\n" +
+	"\fcheckout_url\x18\a \x01(\tR\vcheckoutUrl\x12\x1f\n" +
+	"\vbalance_fen\x18\b \x01(\x03R\n" +
+	"balanceFen\x12&\n" +
+	"\x0fexpires_at_unix\x18\t \x01(\x03R\rexpiresAtUnix\"\xa6\x01\n" +
 	"\x0ePayQueryResult\x12\x19\n" +
 	"\border_no\x18\x01 \x01(\tR\aorderNo\x12\x1d\n" +
 	"\n" +

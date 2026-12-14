@@ -240,12 +240,15 @@ type PaymentNotifyRequest struct {
 
 // PayResult 支付结果
 type PayResult struct {
-	OrderNo    string `json:"orderNo"`
-	PayChannel string `json:"payChannel"`
-	PrepayID   string `json:"prepayId"`
-	NonceStr   string `json:"nonceStr"`
-	TimeStamp  string `json:"timeStamp"`
-	Sign       string `json:"sign"`
+	CheckoutURL   string `json:"checkoutUrl,omitempty"`
+	BalanceFen    int64  `json:"balanceFen"`
+	ExpiresAtUnix int64  `json:"expiresAtUnix"`
+	OrderNo       string `json:"orderNo"`
+	PayChannel    string `json:"payChannel"`
+	PrepayID      string `json:"prepayId"`
+	NonceStr      string `json:"nonceStr"`
+	TimeStamp     string `json:"timeStamp"`
+	Sign          string `json:"sign"`
 }
 
 // PayQueryResult 支付查询结果
