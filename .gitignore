@@ -25,3 +25,5 @@ openspec/
 # Go workspace (local development only)
 go.work
 go.work.sum
+
+.store-secret

@@ -19,6 +19,7 @@ import (
 	commdiscovery "seckill-common/discovery"
 	commeventbus "seckill-common/eventbus"
 	commLocalBus "seckill-common/eventbus/local"
+	commidentity "seckill-common/identity"
 	comminterceptor "seckill-common/interceptor"
 	commlogger "seckill-common/logger"
 	commserver "seckill-common/server"
@@ -46,6 +47,9 @@ func start(configPath string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
+	if err := commidentity.InitSnowflake(); err != nil {
+		return err
+	}
 	if err := commlogger.Init(cfg.Config); err != nil {
 		return fmt.Errorf("init logger: %w", err)
 	}

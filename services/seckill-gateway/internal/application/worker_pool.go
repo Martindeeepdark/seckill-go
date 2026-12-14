@@ -9,11 +9,12 @@ import (
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
 
 	"seckill-common/metrics"
-	"seckill-common/tracing"
 )
 
 // WorkerPoolConfig 配置 worker pool 的行为。
 type WorkerPoolConfig struct {
+	// Prepare captures per-submission metadata. The worker owns cancellation.
+	Prepare func(context.Context) WorkerMiddleware
 	// QueueSize 是事件 channel 的缓冲大小。
 	// 满时 Submit 返回错误，提供背压（backpressure）。
 	QueueSize int
@@ -35,7 +36,7 @@ func DefaultWorkerPoolConfig() WorkerPoolConfig {
 // 它校验事件并发布到 NATS，同时把结果存入 ResultStore 供前端轮询。
 type WorkerPool struct {
 	cfg       WorkerPoolConfig
-	events    chan PartInEvent
+	events    chan workItem
 	activity  ActivityGateway
 	risk      RiskGateway
 	stock     StockGateway
@@ -64,7 +65,7 @@ func NewWorkerPool(
 
 	return &WorkerPool{
 		cfg:       cfg,
-		events:    make(chan PartInEvent, cfg.QueueSize),
+		events:    make(chan workItem, cfg.QueueSize),
 		activity:  activity,
 		risk:      risk,
 		stock:     stock,
@@ -82,7 +83,7 @@ func (p *WorkerPool) Start(ctx context.Context) {
 	for i := 0; i < p.cfg.WorkerCount; i++ {
 		workerID := i
 		go func() {
-			commonlogs.Infof("DEBUG launching worker goroutine workerID=%d", workerID)
+			commonlogs.Debugf("DEBUG launching worker goroutine workerID=%d", workerID)
 			p.worker(ctx, workerID)
 		}()
 	}
@@ -118,8 +119,12 @@ func (p *WorkerPool) SetStockPeekFunc(fn func() bool) {
 // Submit 把事件加入队列异步处理。
 // 队列满时立即返回错误，提供背压（backpressure）。
 func (p *WorkerPool) Submit(ctx context.Context, event PartInEvent) error {
+	item := workItem{PartInEvent: event}
+	if p.cfg.Prepare != nil {
+		item.run = p.cfg.Prepare(ctx)
+	}
 	select {
-	case p.events <- event:
+	case p.events <- item:
 		return nil
 	default:
 		return fmt.Errorf("worker pool queue full (size=%d)", p.cfg.QueueSize)
@@ -128,19 +133,19 @@ func (p *WorkerPool) Submit(ctx context.Context, event PartInEvent) error {
 
 // worker 从 channel 消费事件，直到 context 取消且 channel 关闭排空。
 func (p *WorkerPool) worker(ctx context.Context, workerID int) {
-	commonlogs.Infof("DEBUG worker started workerID=%d", workerID)
+	commonlogs.Debugf("DEBUG worker started workerID=%d", workerID)
 	defer commonlogs.Debugf("worker stopped workerID=%d", workerID)
 
 	for {
 		select {
 		case event, ok := <-p.events:
-			commonlogs.Infof("DEBUG worker received event workerID=%d ok=%v runID=%s",
+			commonlogs.Debugf("DEBUG worker received event workerID=%d ok=%v runID=%s",
 				workerID, ok, event.RunID)
 			if !ok {
 				// channel 已关闭，无更多事件
 				return
 			}
-			p.processEvent(ctx, event, workerID)
+			p.execute(ctx, event, workerID)
 
 		case <-ctx.Done():
 			// context 已取消，但继续排空剩余事件
@@ -151,7 +156,7 @@ func (p *WorkerPool) worker(ctx context.Context, workerID int) {
 					if !ok {
 						return
 					}
-					p.processEvent(ctx, event, workerID)
+					p.execute(ctx, event, workerID)
 				default:
 					return
 				}
@@ -160,17 +165,28 @@ func (p *WorkerPool) worker(ctx context.Context, workerID int) {
 	}
 }
 
+type WorkerMiddleware = func(context.Context, func(context.Context) error) error
+
+type workItem struct {
+	PartInEvent
+	run WorkerMiddleware
+}
+
+func (p *WorkerPool) execute(ctx context.Context, item workItem, id int) {
+	next := func(c context.Context) error { return p.processEvent(c, item.PartInEvent, id) }
+	if item.run != nil {
+		_ = item.run(ctx, next)
+		return
+	}
+	_ = next(ctx)
+}
+
 // processEvent 校验单个秒杀事件并发布。
 // 镜像 SeckillApp.PartIn 的校验逻辑，但异步执行。
-func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, workerID int) {
+func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, workerID int) error {
 	submitStart := time.Now()
 	traceID := event.TraceID
-	if traceID == "" {
-		traceID = fmt.Sprintf("worker-%d-%d", workerID, time.Now().UnixNano())
-	}
-	ctx = tracing.WithTraceID(ctx, traceID)
-
-	commonlogs.CtxInfof(ctx, "DEBUG processEvent called runID=%s runIDLen=%d userId=%s activityNo=%s skuNo=%s workerID=%d",
+	commonlogs.CtxDebugf(ctx, "DEBUG processEvent called runID=%s runIDLen=%d userId=%d activityNo=%s skuNo=%s workerID=%d",
 		event.RunID, len(event.RunID), event.UserID, event.ActivityNo, event.SkuNo, workerID)
 
 	// 标记为处理中
@@ -190,7 +206,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 			metrics.IncrRisk(ctx, event.RunID)
 			p.markFailed(ctx, traceID, "risk_user_blocked")
 			commonlogs.CtxInfof(ctx, "event rejected: risk user blocked")
-			return
+			return nil
 		}
 	}
 	riskMs := time.Since(riskStart).Milliseconds()
@@ -201,18 +217,18 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 	if err != nil {
 		commonlogs.CtxWarnf(ctx, "activity lookup failed, skipping: %v", err)
 		p.markFailed(ctx, traceID, "activity_not_found")
-		return
+		return err
 	}
 	actMs := time.Since(actStart).Milliseconds()
 
 	// 检查活动是否开放
 	if !activity.ActivityOpen {
-		commonlogs.CtxInfof(ctx, "DEBUG before metrics.IncrOther runID=%s", event.RunID)
+		commonlogs.CtxDebugf(ctx, "DEBUG before metrics.IncrOther runID=%s", event.RunID)
 		metrics.IncrOther(ctx, event.RunID)
-		commonlogs.CtxInfof(ctx, "DEBUG after metrics.IncrOther runID=%s", event.RunID)
+		commonlogs.CtxDebugf(ctx, "DEBUG after metrics.IncrOther runID=%s", event.RunID)
 		p.markFailed(ctx, traceID, "activity_not_open")
 		commonlogs.CtxInfof(ctx, "event rejected: activity not open")
-		return
+		return nil
 	}
 
 	// 库存预检
@@ -225,7 +241,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 		metrics.IncrOther(ctx, event.RunID)
 		commonlogs.CtxWarnf(ctx, "stock peek failed, skipping: %v", err)
 		p.markFailed(ctx, traceID, "stock_check_failed")
-		return
+		return err
 	}
 	stockMs := time.Since(stockStart).Milliseconds()
 
@@ -233,7 +249,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 		metrics.IncrStockEmpty(ctx, event.RunID)
 		p.markFailed(ctx, traceID, "STOCK_EMPTY")
 		commonlogs.CtxInfof(ctx, "event rejected: out of stock")
-		return
+		return nil
 	}
 
 	// 发布到 NATS
@@ -241,7 +257,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 	if err := p.publisher.Publish(ctx, event); err != nil {
 		commonlogs.CtxErrorf(ctx, "failed to publish event: %v", err)
 		p.markFailed(ctx, traceID, "publish_failed")
-		return
+		return err
 	}
 	pubMs := time.Since(pubStart).Milliseconds()
 
@@ -249,6 +265,7 @@ func (p *WorkerPool) processEvent(ctx context.Context, event PartInEvent, worker
 	// 排查 worker 阶段耗时（risk/activity/stock/publish）时调高日志级别即可看到。
 	commonlogs.CtxDebugf(ctx, "event processed and published successfully riskMs=%d actMs=%d stockMs=%d pubMs=%d totalMs=%d",
 		riskMs, actMs, stockMs, pubMs, time.Since(submitStart).Milliseconds())
+	return nil
 }
 
 // markFailed 把失败结果记录到结果存储。

@@ -33,6 +33,9 @@ message PayResult {
   string nonce_str = 4;
   string time_stamp = 5;
   string sign = 6;
+  string checkout_url = 7;
+  int64 balance_fen = 8;
+  int64 expires_at_unix = 9;
 }
 
 message PayQueryResult {

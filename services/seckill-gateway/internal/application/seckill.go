@@ -11,7 +11,7 @@ import (
 
 	commonerrors "seckill-common/errors"
 	"seckill-common/metrics"
-	"seckill-common/tracing"
+	"seckill-common/requestid"
 	"seckill-common/traceresult"
 
 	"seckill-gateway-service/internal/config"
@@ -233,11 +233,9 @@ func (a *SeckillApp) MachineChallenge(ctx context.Context, userID int64) (Machin
 // 3. 活动/SKU/库存预检查
 // 4. NATS 移交给处理器
 func (a *SeckillApp) PartIn(ctx context.Context, userID int64, activityNo, skuNo, requestIP, machineToken string, quantity int, runID string) (*PartInResult, error) {
-	traceID := tracing.TraceID(ctx)
-	if traceID == "" {
-		traceID = tracing.NewTraceID()
-		ctx = tracing.WithTraceID(ctx, traceID)
-	}
+	// The legacy traceId field is the polling and idempotency token.
+	// A distributed trace can cover several independent purchases.
+	traceID := requestid.New()
 
 	// 快速路径：启用工作池
 	if a.workerPool != nil {

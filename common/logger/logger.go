@@ -49,21 +49,15 @@ func Sync() error {
 }
 
 // toCommonLogLevel 将 slog.Level 转换为 commonlogs.Level
-func toCommonLogLevel(level any) commonlogs.Level {
-	// 兼容 slog.Level 和其他类型
-	switch v := level.(type) {
-	case int:
-		if v <= -4 {
-			return commonlogs.LevelDebug
-		}
-		if v >= 8 {
-			return commonlogs.LevelError
-		}
-		if v >= 4 {
-			return commonlogs.LevelWarn
-		}
+func toCommonLogLevel(level slog.Level) commonlogs.Level {
+	switch {
+	case level >= slog.LevelError:
+		return commonlogs.LevelError
+	case level >= slog.LevelWarn:
+		return commonlogs.LevelWarn
+	case level >= slog.LevelInfo:
 		return commonlogs.LevelInfo
 	default:
-		return commonlogs.LevelInfo
+		return commonlogs.LevelDebug
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	supportapp "seckill-support-service/internal/application"
 	paymentdomain "seckill-support-service/internal/domain/entity"
+	"seckill-support-service/internal/domain/status"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -40,6 +41,7 @@ func NewPaymentPBService(g PaymentServiceGateway, app *supportapp.App) *PaymentP
 func RegisterPaymentPBServer(s grpc.ServiceRegistrar, srv paymentv1.PaymentServiceServer) {
 	paymentv1.RegisterPaymentServiceServer(s, srv)
 }
+
 // Prepay 创建预支付
 func (s *PaymentPBService) Prepay(ctx context.Context, req *paymentv1.PrepayRequest) (*paymentv1.PayResultResponse, error) {
 	if s.app == nil {
@@ -72,6 +74,7 @@ func (s *PaymentPBService) NotifyPayment(ctx context.Context, req *paymentv1.Pay
 	}
 	return &emptypb.Empty{}, nil
 }
+
 // CreatePayment 创建支付
 func (s *PaymentPBService) CreatePayment(ctx context.Context, req *paymentv1.CreatePaymentRequest) (*paymentv1.PayResultResponse, error) {
 	r, err := s.gateway.CreatePayment(ctx, createPayFromPB(req.GetRequest()))
@@ -87,6 +90,11 @@ func (s *PaymentPBService) QueryPayment(ctx context.Context, req *orderv1.OrderN
 	if err != nil {
 		return nil, toStatusError(err)
 	}
+	if s.app != nil && r.PayStatus == status.PayStatusPaid {
+		if err := s.app.ApplyReceipt(ctx, r); err != nil {
+			return nil, toStatusError(err)
+		}
+	}
 	return &paymentv1.PayQueryResponse{Result: payQueryResultToPB(r)}, nil
 }
 
@@ -99,6 +107,7 @@ func (s *PaymentPBService) QueryPayments(ctx context.Context, req *orderv1.Order
 	}
 	return &paymentv1.PayQueryListResponse{Results: payQueryResultsToPB(results, nos)}, nil
 }
+
 // ClosePayment 关闭支付
 func (s *PaymentPBService) ClosePayment(ctx context.Context, req *orderv1.OrderNoRequest) (*emptypb.Empty, error) {
 	if err := s.gateway.ClosePayment(ctx, req.GetOrderNo()); err != nil {
@@ -122,6 +131,7 @@ func NewFreeCardPBService(g supportapp.FreeCardGateway) *FreeCardPBService {
 func RegisterFreeCardPBServer(s grpc.ServiceRegistrar, srv free_cardv1.FreeCardServiceServer) {
 	free_cardv1.RegisterFreeCardServiceServer(s, srv)
 }
+
 // IssueCard 发放自由卡
 func (s *FreeCardPBService) IssueCard(ctx context.Context, req *free_cardv1.IssueCardRequest) (*free_cardv1.CardNoResponse, error) {
 	no, err := s.gateway.IssueCard(ctx, issueCardFromPB(req.GetRequest()))
@@ -148,6 +158,7 @@ func (s *FreeCardPBService) ListCards(ctx context.Context, req *commonv1.UserIDR
 	}
 	return &free_cardv1.FreeCardListResponse{Cards: freeCardsToPB(cards)}, nil
 }
+
 // ActivateCard 激活自由卡
 func (s *FreeCardPBService) ActivateCard(ctx context.Context, req *free_cardv1.ActivateCardRequest) (*emptypb.Empty, error) {
 	if err := s.gateway.ActivateCard(ctx, activateCardFromPB(req)); err != nil {
@@ -193,6 +204,7 @@ func NewOrderSyncPBService(g OrderSyncServiceGateway) *OrderSyncPBService {
 func RegisterOrderSyncPBServer(s grpc.ServiceRegistrar, srv order_syncv1.OrderSyncServiceServer) {
 	order_syncv1.RegisterOrderSyncServiceServer(s, srv)
 }
+
 // SyncOrder 同步订单
 func (s *OrderSyncPBService) SyncOrder(ctx context.Context, req *order_syncv1.SyncOrderRequest) (*emptypb.Empty, error) {
 	if err := s.gateway.SyncOrder(ctx, syncOrderFromPB(req.GetRequest())); err != nil {
@@ -219,6 +231,7 @@ func (s *OrderSyncPBService) ListSyncedOrdersByOrderNos(ctx context.Context, req
 	}
 	return &order_syncv1.SyncedOrderListResponse{Orders: syncedOrdersByOrderNoToPB(orders, nos)}, nil
 }
+
 // ListSyncedOrders 列出用户的已同步订单
 func (s *OrderSyncPBService) ListSyncedOrders(ctx context.Context, req *commonv1.UserIDRequest) (*order_syncv1.SyncedOrderListResponse, error) {
 	orders, err := s.gateway.ListSyncedOrders(ctx, req.GetUserId())
@@ -243,6 +256,7 @@ func NewMemberPBService(g supportapp.MemberGateway) *MemberPBService {
 func RegisterMemberPBServer(s grpc.ServiceRegistrar, srv memberv1.MemberServiceServer) {
 	memberv1.RegisterMemberServiceServer(s, srv)
 }
+
 // GetUserByID 根据用户ID获取用户
 func (s *MemberPBService) GetUserByID(ctx context.Context, req *commonv1.UserIDRequest) (*memberv1.UserResponse, error) {
 	u, err := s.gateway.GetUserByID(ctx, req.GetUserId())

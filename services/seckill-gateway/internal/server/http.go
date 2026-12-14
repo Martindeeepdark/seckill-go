@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
+	"github.com/gin-gonic/gin"
 
 	"seckill-common/tracing"
 )
@@ -30,9 +30,18 @@ type HTTPServer struct {
 
 // NewHTTPServer 创建新的 HTTP 服务器，包含链路追踪和日志中间件
 func NewHTTPServer(addr string, _ any, middlewares ...gin.HandlerFunc) *HTTPServer {
+	return NewServerWithBoundary(addr, nil, middlewares...)
+}
+
+// NewServerWithBoundary runs browser authentication before accepting trace or identity headers.
+func NewServerWithBoundary(addr string, boundary gin.HandlerFunc, middlewares ...gin.HandlerFunc) *HTTPServer {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
 	engine.Use(gin.Recovery())
+	if boundary != nil {
+		_ = engine.SetTrustedProxies(nil)
+		engine.Use(boundary)
+	}
 	engine.Use(TraceMiddleware())
 	engine.Use(RequestLogger())
 	engine.Use(middlewares...)
@@ -41,7 +50,7 @@ func NewHTTPServer(addr string, _ any, middlewares ...gin.HandlerFunc) *HTTPServ
 		server: &http.Server{
 			Addr:              addr,
 			Handler:           engine,
-			ReadHeaderTimeout: 3 * time.Second,
+			ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second,
 		},
 	}
 }
@@ -89,8 +98,12 @@ func RequestLogger() gin.HandlerFunc {
 // TraceMiddleware 将链路追踪 ID 注入请求上下文
 func TraceMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		incomingTraceID := tracing.TraceIDFromCarrier(c.GetHeader)
-		ctx, span, traceID := tracing.StartSpan(c.Request.Context(), "HTTP "+c.Request.Method+" "+c.Request.URL.Path, incomingTraceID)
+		parent, incomingTraceID := tracing.ContextFromCarrier(c.Request.Context(), c.GetHeader, "")
+		route := c.FullPath()
+		if route == "" {
+			route = "unmatched"
+		}
+		ctx, span, traceID := tracing.StartSpan(parent, "HTTP "+c.Request.Method+" "+route, incomingTraceID, tracing.Server)
 		c.Request = c.Request.WithContext(ctx)
 		c.Writer.Header().Set(tracing.HeaderTraceID, traceID)
 		c.Writer.Header().Set(tracing.HeaderRequestID, traceID)
@@ -101,6 +114,10 @@ func TraceMiddleware() gin.HandlerFunc {
 		c.Next()
 		if len(c.Errors) > 0 {
 			tracing.EndSpan(span, c.Errors.Last())
+			return
+		}
+		if c.Writer.Status() >= 500 {
+			tracing.EndSpan(span, fmt.Errorf("HTTP %d", c.Writer.Status()))
 			return
 		}
 		tracing.EndSpan(span, nil)

@@ -12,12 +12,15 @@ import (
 
 	orderv1 "seckill-api/order/v1"
 	commconfig "seckill-common/config"
+	"seckill-common/database"
 	"seckill-common/discovery"
+	commidentity "seckill-common/identity"
 	comminterceptor "seckill-common/interceptor"
 	commlogger "seckill-common/logger"
 	"seckill-common/rpcclient"
 	commserver "seckill-common/server"
 	commtracing "seckill-common/tracing"
+	"seckill-support-service/internal/infrastructure/checkout"
 
 	supportapp "seckill-support-service/internal/application"
 	"seckill-support-service/internal/infrastructure/gateway"
@@ -46,6 +49,9 @@ func start(configPath string) error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
+	if err := commidentity.InitSnowflake(); err != nil {
+		return err
+	}
 	if err := commlogger.Init(cfg); err != nil {
 		return fmt.Errorf("init logger: %w", err)
 	}
@@ -77,11 +83,29 @@ func start(configPath string) error {
 	defer func() { _ = orderConn.Close() }() //nolint:errcheck // best-effort cleanup
 
 	// 创建网关和服务实例
-	payments := gateway.NewMockPaymentGateway()
+	var payments rpc.PaymentServiceGateway
 	l := ledger.NewSupportLedger()
 	orderCB := gateway.NewCircuitBreaker("order-service", 5, 30*time.Second, log)
 	orders := gateway.NewOrderGateway(orderv1.NewOrderServiceClient(orderConn), orderCB)
 
+	mode := os.Getenv("STORE_DRIVER")
+	if mode == "" {
+		payments = gateway.NewMockPaymentGateway()
+	} else {
+		window, err := commconfig.CloseOrderDelay(10 * time.Minute)
+		if err != nil {
+			return err
+		}
+		db, err := database.NewPool(ctx, cfg, log)
+		if err != nil {
+			return fmt.Errorf("checkout database: %w", err)
+		}
+		defer db.Close()
+		payments, err = checkout.New(db, orders, mode, window)
+		if err != nil {
+			return fmt.Errorf("checkout: %w", err)
+		}
+	}
 	var appOptions []supportapp.AppOption
 	if cfg.NATSAddr != "" {
 		postPayPublisher, err := queue.NewNATSPostPayPublisher(cfg.NATSAddr, "SECKILL", "seckill.post_pay", log)

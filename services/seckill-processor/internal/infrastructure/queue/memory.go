@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"seckill-common/tracing"
 	"sync"
+	"time"
 
 	"seckill-processor-service/internal/domain/model"
 )
@@ -32,7 +34,10 @@ func NewMemoryMessageQueue(size int, logger *slog.Logger) *MemoryMessageQueue {
 }
 
 // Publish 发布秒杀消息
-func (q *MemoryMessageQueue) Publish(_ context.Context, message model.SeckillMessage) error {
+func (q *MemoryMessageQueue) Publish(ctx context.Context, message model.SeckillMessage) error {
+	if message.RequestTraceID == "" {
+		message.RequestTraceID = tracing.TraceID(ctx)
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.closed {
@@ -43,7 +48,7 @@ func (q *MemoryMessageQueue) Publish(_ context.Context, message model.SeckillMes
 	default:
 		// 队列已满，丢弃消息
 		if q.logger != nil {
-			q.logger.Warn("memory queue full, dropping message", "traceId", message.TraceID)
+			q.logger.Warn("memory queue full, dropping message", "queueToken", message.TraceID)
 		}
 	}
 	return nil
@@ -59,9 +64,10 @@ func (q *MemoryMessageQueue) Consume(ctx context.Context, _ string, _ string, ha
 			if !ok {
 				return nil
 			}
-			if err := handler(ctx, msg); err != nil && q.logger != nil {
-					q.logger.Warn("memory queue handler error", "error", err)
-				}
+			msgCtx, _ := tracing.EnsureTraceID(ctx, msg.RequestTraceID)
+			if err := tracing.Consume(msgCtx, "seckill.processor.process", time.Time{}, msg, handler); err != nil && q.logger != nil {
+				q.logger.Warn("memory queue handler error", "error", err)
+			}
 		}
 	}
 }

@@ -553,10 +553,10 @@ func payResultFromPB(result *paymentv1.PayResult) *application.PayResult {
 	return &application.PayResult{
 		OrderNo:    result.GetOrderNo(),
 		PayChannel: result.GetPayChannel(),
-		PrepayID:   result.GetPrepayId(),
-		NonceStr:   result.GetNonceStr(),
-		TimeStamp:  result.GetTimeStamp(),
-		Sign:       result.GetSign(),
+		PrepayID:   result.GetPrepayId(), CheckoutURL: result.GetCheckoutUrl(), BalanceFen: result.GetBalanceFen(), ExpiresAtUnix: result.GetExpiresAtUnix(),
+		NonceStr:  result.GetNonceStr(),
+		TimeStamp: result.GetTimeStamp(),
+		Sign:      result.GetSign(),
 	}
 }
 

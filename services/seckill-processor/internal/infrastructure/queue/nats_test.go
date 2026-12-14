@@ -58,3 +58,15 @@ func TestTraceHeadersUseFallbackTraceID(t *testing.T) {
 		t.Fatalf("header traceID = %q, want fallback trace %q", got, fallbackTraceID)
 	}
 }
+
+func TestNATSCombinedHeadersPreserveUnsampledParent(t *testing.T) {
+	id := tracing.NewTraceID()
+	parent := "00-" + id + "-1122334455667788-00"
+	msg := &nats.Msg{Header: nats.Header{}}
+	msg.Header.Set(tracing.HeaderTraceID, id)
+	msg.Header.Set(tracing.HeaderTraceParent, parent)
+	ctx, got := contextFromNATSMessage(context.Background(), msg, tracing.NewTraceID())
+	if got != id || tracing.TraceParent(ctx) != parent {
+		t.Fatalf("unexpected parent %s", tracing.TraceParent(ctx))
+	}
+}

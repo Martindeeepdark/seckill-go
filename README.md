@@ -1,5 +1,7 @@
 # Go 秒杀微服务
 
+[体验移动商城、邮箱验证码和测试钱包](docs/storefront.md) · 在当前分支执行 `bash scripts/store-up.sh`。
+
 基于 DDD 和微服务边界拆分的 Go 秒杀系统。
 
 - **外部 HTTP**: Gin
@@ -11,6 +13,8 @@
 ---
 
 ## 快速开始
+
+[任务监控、配置与 Jaeger 联调](docs/job-observability.md)
 
 ### 启动基础设施
 

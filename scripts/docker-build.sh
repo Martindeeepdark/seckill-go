@@ -16,8 +16,9 @@ LDFLAGS="-s -w"
 build_binary() {
   local svc=$1
   echo "==> 编译 $svc"
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags "$LDFLAGS" -o "$BUILDDIR/$svc" "./services/$svc/cmd"
+  local output="$PWD/$BUILDDIR/$svc"
+  (cd "services/$svc" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH="${BUILD_GOARCH:-amd64}" \
+    go build -mod=readonly -ldflags "$LDFLAGS" -o "$output" ./cmd)
 }
 
 build_image() {

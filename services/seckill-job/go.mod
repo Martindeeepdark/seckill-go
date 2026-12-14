@@ -1,11 +1,12 @@
 module seckill-job-service
 
-go 1.24.0
+go 1.25.0
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.0
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261214011504-d039208b9f94
 	github.com/go-kratos/aegis v0.2.0
 	github.com/go-kratos/kratos/v2 v2.9.2
+	github.com/redis/go-redis/v9 v9.20.0
 	google.golang.org/grpc v1.81.1
 	google.golang.org/protobuf v1.36.11
 	seckill-api v0.0.0
@@ -25,7 +26,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/mux v1.8.1 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.28.0 // indirect
-	github.com/redis/go-redis/v9 v9.20.0 // indirect
 	go.etcd.io/etcd/api/v3 v3.5.17 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.5.17 // indirect
 	go.etcd.io/etcd/client/v3 v3.5.17 // indirect

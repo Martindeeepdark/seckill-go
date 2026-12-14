@@ -159,7 +159,7 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 		// 区分业务拒绝与基础设施错误
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "not found") || strings.Contains(errMsg, "closed") {
-			s.reject(cmd, event.ReasonActivityClosed)
+			s.reject(ctx, cmd, event.ReasonActivityClosed)
 			return nil
 		}
 		return err
@@ -168,12 +168,12 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 
 	// 两个 goroutine 均成功后检查风控结果
 	if evaluation.Risk {
-		s.logger.Warn("risk user blocked in processor",
+		s.logger.WarnContext(ctx, "risk user blocked in processor",
 			"userId", cmd.UserID,
-			"traceId", cmd.TraceID,
+			"queueToken", cmd.TraceID,
 			"reason", evaluation.Reason,
 		)
-		s.reject(cmd, event.ReasonRiskUser)
+		s.reject(ctx, cmd, event.ReasonRiskUser)
 		return nil
 	}
 
@@ -181,7 +181,7 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 	skuStart := time.Now()
 	sku, err := s.activity.GetSKU(ctx, cmd.ActivityNo, cmd.SKUNo)
 	if errors.Is(err, ErrNotFound) {
-		s.reject(cmd, event.ReasonActivityClosed)
+		s.reject(ctx, cmd, event.ReasonActivityClosed)
 		return nil
 	}
 	if err != nil {
@@ -195,7 +195,7 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 		limit = 0 // 压测：关闭限购，测 processor 纯消费天花板
 	}
 	baseOrderNo := s.idGen.NextOrderNo()
-	shardID := cmd.UserID % 4 // 分片标识：与分区表的哈希分区对应
+	shardID := cmd.UserID % 4 // 订单号兼容后缀，不代表 PostgreSQL 实际分区
 	orderNo := fmt.Sprintf("%s%d", baseOrderNo, shardID)
 	deductStart := time.Now()
 	deducted, err := s.stock.DeductStockWithLimit(ctx, cmd.ActivityNo, cmd.SKUNo, cmd.UserID, cmd.Quantity, limit, orderNo)
@@ -205,12 +205,12 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 	}
 	if !deducted {
 		metrics.IncrStockEmpty(ctx, cmd.RunID)
-		s.logger.Info("stock empty during deduction",
+		s.logger.InfoContext(ctx, "stock empty during deduction",
 			"activityNo", cmd.ActivityNo,
 			"skuNo", cmd.SKUNo,
 			"userId", cmd.UserID,
 		)
-		s.reject(cmd, event.ReasonStockEmpty)
+		s.reject(ctx, cmd, event.ReasonStockEmpty)
 		return nil
 	}
 
@@ -241,8 +241,8 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 		// 创建订单失败，需要释放库存
 		if s.tmpChecker.IsTemporary(err) {
 			if releaseErr := s.stock.ReleaseStock(ctx, cmd.ActivityNo, cmd.SKUNo, cmd.UserID, cmd.Quantity, orderNo); releaseErr != nil {
-				s.logger.Warn("release stock after temporary order failure failed",
-					"traceId", cmd.TraceID,
+				s.logger.WarnContext(ctx, "release stock after temporary order failure failed",
+					"queueToken", cmd.TraceID,
 					"userId", cmd.UserID,
 					"error", releaseErr,
 				)
@@ -251,15 +251,15 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 		}
 		// 非临时错误，释放库存并拒绝请求
 		if releaseErr := s.stock.ReleaseStock(ctx, cmd.ActivityNo, cmd.SKUNo, cmd.UserID, cmd.Quantity, orderNo); releaseErr != nil {
-			s.logger.Warn("release stock after order failure failed",
-				"traceId", cmd.TraceID,
+			s.logger.WarnContext(ctx, "release stock after order failure failed",
+				"queueToken", cmd.TraceID,
 				"userId", cmd.UserID,
 				"error", releaseErr,
 			)
 		}
-		s.reject(cmd, event.ReasonOrderFail)
-		s.logger.Warn("create order failed, stock released",
-			"traceId", cmd.TraceID,
+		s.reject(ctx, cmd, event.ReasonOrderFail)
+		s.logger.WarnContext(ctx, "create order failed, stock released",
+			"queueToken", cmd.TraceID,
 			"userId", cmd.UserID,
 			"error", err,
 		)
@@ -271,23 +271,22 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 
 	// 7. 发布订单创建事件
 	if s.events != nil {
-		s.events.Publish(event.TopicOrderCreated, event.OrderCreated{
-			OrderNo:        order.OrderNo,
-			UserID:         order.UserID,
-			ActivityNo:     order.ActivityNo,
-			SKUNo:          order.SKUNo,
-			Quantity:       order.Quantity,
-			PayAmount:      order.PayAmount,
-			TraceID:        order.TraceID,
-			RequestTraceID: order.RequestTraceID,
+		s.events.Publish(event.TopicOrderCreated, ctx, event.OrderCreated{
+			CreatedAt:  order.CreatedAt,
+			OrderNo:    order.OrderNo,
+			UserID:     order.UserID,
+			ActivityNo: order.ActivityNo,
+			SKUNo:      order.SKUNo,
+			Quantity:   order.Quantity,
+			PayAmount:  order.PayAmount,
+			TraceID:    order.TraceID,
 		})
 	}
 	orderElapsed := time.Since(orderStart)
 	totalElapsed := time.Since(submitStart)
 	// 正常请求保持简洁；慢请求（>50ms）才带分阶段耗时，便于排查长尾。
 	args := []any{
-		"traceId", cmd.TraceID,
-		"requestTraceId", cmd.RequestTraceID,
+		"queueToken", cmd.TraceID,
 		"orderNo", order.OrderNo,
 		"userId", cmd.UserID,
 		"totalMs", totalElapsed.Milliseconds(),
@@ -300,19 +299,18 @@ func (s *SeckillService) Submit(ctx context.Context, cmd model.SubmitCommand) er
 			"orderMs", orderElapsed.Milliseconds(),
 		)
 	}
-	s.logger.Info("seckill order created", args...)
+	s.logger.InfoContext(ctx, "seckill order created", args...)
 	return nil
 }
 
 // reject 拒绝秒杀请求并发布拒绝事件
-func (s *SeckillService) reject(cmd model.SubmitCommand, reason string) {
+func (s *SeckillService) reject(ctx context.Context, cmd model.SubmitCommand, reason string) {
 	if s.events == nil {
 		return
 	}
-	s.events.Publish(event.TopicSeckillRejected, event.SeckillRejected{
-		TraceID:        cmd.TraceID,
-		Reason:         reason,
-		RequestTraceID: cmd.RequestTraceID,
+	s.events.Publish(event.TopicSeckillRejected, ctx, event.SeckillRejected{
+		TraceID: cmd.TraceID,
+		Reason:  reason,
 	})
 }
 
@@ -322,8 +320,8 @@ func (s *SeckillService) reject(cmd model.SubmitCommand, reason string) {
 func (s *SeckillService) handleDuplicateTraceID(ctx context.Context, cmd model.SubmitCommand, createErr error) error {
 	existing, err := s.orders.GetByUserAndTrace(ctx, cmd.UserID, cmd.TraceID)
 	if err != nil {
-		s.logger.Error("duplicate trace_id but lookup failed",
-			"traceId", cmd.TraceID,
+		s.logger.ErrorContext(ctx, "duplicate trace_id but lookup failed",
+			"queueToken", cmd.TraceID,
 			"userId", cmd.UserID,
 			"createError", createErr,
 			"lookupError", err,
@@ -334,19 +332,19 @@ func (s *SeckillService) handleDuplicateTraceID(ctx context.Context, cmd model.S
 	// 上层 onOrderCreated 会 markTraceSuccess 双写两个 idem key
 	metrics.IncrSuccess(ctx, cmd.RunID)
 	if s.events != nil {
-		s.events.Publish(event.TopicOrderCreated, event.OrderCreated{
-			OrderNo:        existing.OrderNo,
-			UserID:         cmd.UserID,
-			ActivityNo:     cmd.ActivityNo,
-			SKUNo:          cmd.SKUNo,
-			Quantity:       cmd.Quantity,
-			PayAmount:      existing.PayAmount,
-			TraceID:        cmd.TraceID,
-			RequestTraceID: cmd.RequestTraceID,
+		s.events.Publish(event.TopicOrderCreated, ctx, event.OrderCreated{
+			CreatedAt:  existing.CreatedAt,
+			OrderNo:    existing.OrderNo,
+			UserID:     cmd.UserID,
+			ActivityNo: cmd.ActivityNo,
+			SKUNo:      cmd.SKUNo,
+			Quantity:   cmd.Quantity,
+			PayAmount:  existing.PayAmount,
+			TraceID:    cmd.TraceID,
 		})
 	}
-	s.logger.Info("duplicate trace_id resolved via lookup",
-		"traceId", cmd.TraceID,
+	s.logger.InfoContext(ctx, "duplicate trace_id resolved via lookup",
+		"queueToken", cmd.TraceID,
 		"userId", cmd.UserID,
 		"existingOrderNo", existing.OrderNo,
 	)

@@ -1,0 +1,27 @@
+# Optional local development overlay. In-memory traces are lost on restart.
+x-local-tracing: &local-tracing
+  environment: &trace-env
+    SECKILL_TRACE_ENABLED: "true"
+    SECKILL_TRACE_ENDPOINT: "jaeger:4317"
+    OTEL_TRACES_SAMPLER: parentbased_always_on
+
+services:
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+  activity-service: *local-tracing
+  stock-service: *local-tracing
+  risk-service: *local-tracing
+  order-service: *local-tracing
+  support-service: *local-tracing
+  seckill-gateway: *local-tracing
+  seckill-processor:
+    environment:
+      <<: *trace-env
+      JOB_DASHBOARD_TOKEN: "${JOB_DASHBOARD_TOKEN:-}"
+      JOB_DASHBOARD_ADDR: ":8090"
+      JAEGER_UI_URL: "${JAEGER_UI_URL:-http://127.0.0.1:16686}"
+    ports:
+      - "127.0.0.1:8090:8090"
+  seckill-job: *local-tracing

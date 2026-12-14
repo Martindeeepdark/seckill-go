@@ -16,6 +16,11 @@ STOCK_SEED="${STOCK_SEED:-100}"
 REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
 TRACE_ID="${TRACE_ID:-}"
 
+if [[ ! "$STOCK_SEED" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "STOCK_SEED must be a nonnegative integer" >&2
+    exit 1
+fi
+
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 
@@ -127,8 +132,8 @@ seed_stock() {
 	if [[ "$SEED_STOCK" != "1" ]]; then
 		return
 	fi
-	local stock_key="seckill:stock:${ACTIVITY_NO}:${SKU_NO}"
-	local purchase_key="seckill:purchase:${USER_ID}:${ACTIVITY_NO}:${SKU_NO}"
+	local stock_key="seckill:product:sku:stock:${ACTIVITY_NO}:${SKU_NO}"
+	local purchase_key="seckill:user:purchase:limit:${USER_ID}:${ACTIVITY_NO}:${SKU_NO}"
 	if redis_cmd SET "$stock_key" "$STOCK_SEED" && redis_cmd DEL "$purchase_key"; then
 		log "seeded Redis stock $stock_key=$STOCK_SEED"
 		return
@@ -161,12 +166,12 @@ log "pre-check passed"
 partin_file="$tmpdir/partin.json"
 partin_body="{\"activityNo\":\"$ACTIVITY_NO\",\"skuNo\":\"$SKU_NO\",\"quantity\":$QUANTITY,\"machineToken\":\"smoke\"}"
 http_request POST "$BASE_URL/api/seckill/part-in" "$partin_body" "$partin_file"
-trace_id="$(json_get "$partin_file" "data.traceId" || true)"
+trace_id="$(json_get "$partin_file" "data.token" || true)"
 if [[ -z "$trace_id" ]]; then
 	cat "$partin_file" >&2
-	fail "part-in response did not contain data.traceId"
+	fail "part-in response did not contain data.token"
 fi
-log "part-in queued traceId=$trace_id"
+log "part-in queued token=$trace_id"
 
 order_no=""
 for ((i = 1; i <= POLL_ATTEMPTS; i++)); do

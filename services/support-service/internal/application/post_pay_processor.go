@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"seckill-common/tracing"
-
 	paymentdomain "seckill-support-service/internal/domain/entity"
 )
 
@@ -52,13 +50,6 @@ func (p *PostPayProcessor) Run(ctx context.Context, consumer string) error {
 
 // handle 处理单个支付后任务
 func (p *PostPayProcessor) handle(ctx context.Context, task paymentdomain.PostPayTask) (err error) {
-	// 创建追踪span
-	ctx, span, tid := tracing.StartSpan(ctx, "support.post_pay.handle", task.RequestTraceID)
-	defer func() { tracing.EndSpan(span, err) }()
-	// 补充trace ID
-	if task.RequestTraceID == "" {
-		task.RequestTraceID = tid
-	}
 	// 根据任务类型分发处理
 	switch task.Type {
 	case paymentdomain.PostPayTaskSyncOrder:

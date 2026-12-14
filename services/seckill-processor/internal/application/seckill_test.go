@@ -34,9 +34,9 @@ func TestHandleSeckill(t *testing.T) {
 		assertFunc func(t *testing.T, traces *fakeTraceResults, proc *fakeProcessorStore)
 	}{
 		{
-			name:   "try start returns false already processing",
-			traces: &fakeTraceResults{},
-			proc:   &fakeProcessorStore{tryStartResult: false},
+			name:    "try start returns false already processing",
+			traces:  &fakeTraceResults{},
+			proc:    &fakeProcessorStore{tryStartResult: false},
 			seckill: newTestSeckillService(nil),
 			message: model.SeckillMessage{
 				TraceID:        "trace-dup",
@@ -54,9 +54,9 @@ func TestHandleSeckill(t *testing.T) {
 			},
 		},
 		{
-			name:   "try start error returns error",
-			traces: &fakeTraceResults{},
-			proc:   &fakeProcessorStore{tryStartErr: errors.New("redis connection refused")},
+			name:    "try start error returns error",
+			traces:  &fakeTraceResults{},
+			proc:    &fakeProcessorStore{tryStartErr: errors.New("redis connection refused")},
 			seckill: newTestSeckillService(nil),
 			message: model.SeckillMessage{
 				TraceID:        "trace-err",
@@ -74,9 +74,9 @@ func TestHandleSeckill(t *testing.T) {
 			},
 		},
 		{
-			name:   "submit success returns nil",
-			traces: &fakeTraceResults{},
-			proc:   &fakeProcessorStore{tryStartResult: true},
+			name:    "submit success returns nil",
+			traces:  &fakeTraceResults{},
+			proc:    &fakeProcessorStore{tryStartResult: true},
 			seckill: newTestSeckillService(nil),
 			message: model.SeckillMessage{
 				TraceID:        "trace-ok",
@@ -134,9 +134,9 @@ func TestHandleSeckill(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:   "default quantity when zero",
-			traces: &fakeTraceResults{},
-			proc:   &fakeProcessorStore{tryStartResult: true},
+			name:    "default quantity when zero",
+			traces:  &fakeTraceResults{},
+			proc:    &fakeProcessorStore{tryStartResult: true},
 			seckill: newTestSeckillService(nil),
 			message: model.SeckillMessage{
 				TraceID:        "trace-q",
@@ -199,7 +199,7 @@ func newTestSeckillService(orderErr error) *domainservice.SeckillService {
 		&appFakeRisk{},
 		&appFakeOrders{err: orderErr},
 		eventbus.NewEventBus(),
-		identity.SnowflakeIDGenerator{},
+		testOrderIDs{},
 		identity.RPCTemporaryChecker{},
 		slog.Default(),
 	)
@@ -221,10 +221,9 @@ func TestRegisterHandlersOrderCreatedPublishesTimeoutAndMarksSuccess(t *testing.
 		t.Fatalf("RegisterHandlers returned error: %v", err)
 	}
 
-	bus.Publish(event.TopicOrderCreated, event.OrderCreated{
-		OrderNo:        "O1",
-		TraceID:        "trace-1",
-		RequestTraceID: "11111111111111111111111111111111",
+	bus.Publish(event.TopicOrderCreated, context.Background(), event.OrderCreated{
+		OrderNo: "O1",
+		TraceID: "trace-1",
 	})
 
 	// 验证双 key 写入: gateway result key + processor idem key 都被写
@@ -257,7 +256,7 @@ func TestRegisterHandlersRejectedMarksFail(t *testing.T) {
 		t.Fatalf("RegisterHandlers returned error: %v", err)
 	}
 
-	bus.Publish(event.TopicSeckillRejected, event.SeckillRejected{
+	bus.Publish(event.TopicSeckillRejected, context.Background(), event.SeckillRejected{
 		TraceID: "trace-1",
 		Reason:  event.ReasonStockEmpty,
 	})
@@ -285,7 +284,7 @@ func TestHandleSeckillReleasesTraceAndReturnsErrorForTemporaryRPCFailure(t *test
 		&appFakeRisk{},
 		&appFakeOrders{err: status.Error(codes.Unavailable, "order service unavailable")},
 		bus,
-		identity.SnowflakeIDGenerator{},
+		testOrderIDs{},
 		identity.RPCTemporaryChecker{},
 		slog.Default(),
 	)
@@ -325,13 +324,13 @@ func TestHandleSeckillReleasesTraceAndReturnsErrorForTemporaryRPCFailure(t *test
 
 // fakeTraceResults 模拟 gateway result key 写入(application.TraceResultStore)
 type fakeTraceResults struct {
-	tryStartResult  bool
-	tryStartErr     error
-	successTraceID  string
-	successOrderNo  string
-	failTraceID     string
-	failReason      string
-	deletedTraceID  string
+	tryStartResult bool
+	tryStartErr    error
+	successTraceID string
+	successOrderNo string
+	failTraceID    string
+	failReason     string
+	deletedTraceID string
 }
 
 func (s *fakeTraceResults) TryStart(context.Context, string, time.Duration) (bool, error) {
@@ -449,3 +448,8 @@ func appOpenActivity() model.ActivityInfo {
 		PurchaseLimit: 5,
 	}
 }
+
+// Application tests exercise order handling without relying on host networking.
+type testOrderIDs struct{}
+
+func (testOrderIDs) NextOrderNo() string { return "O1234567890" }

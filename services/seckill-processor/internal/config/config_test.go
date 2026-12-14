@@ -75,3 +75,28 @@ func writeConfig(t *testing.T, body string) string {
 	}
 	return path
 }
+
+func TestPaymentTimeoutConfig(t *testing.T) {
+	_, cfg, _, err := Load(writeConfig(t, "processor:\n  payment_timeout_delay: 17m\n  nats:\n    payment_timeout_retry_delay: 4s\n"))
+	if err != nil || cfg.PaymentTimeoutDelay != 17*time.Minute || cfg.NATS.PaymentTimeoutRetryDelay != 4*time.Second {
+		t.Fatalf("cfg = %+v, err = %v", cfg, err)
+	}
+	for _, body := range []string{"  payment_timeout_delay: -1s", "  payment_timeout_delay: invalid", "  nats:\n    payment_timeout_retry_delay: 0s"} {
+		if _, _, _, err := Load(writeConfig(t, "processor:\n"+body+"\n")); err == nil {
+			t.Fatalf("accepted %q", body)
+		}
+	}
+}
+
+func TestJobPolicy(t *testing.T) {
+	_, cfg, _, err := Load(writeConfig(t, "jobs:\n  close_order:\n    queue: close.v2\n    delay: 9m\n    timeout: 8s\n    backoff: [1s, 2s]\n    concurrency: 2\n    max_attempts: 4\n"))
+	p := cfg.PaymentJob
+	if err != nil || p.Queue != "close.v2" || cfg.NATS.PaymentTimeoutSubject != p.Queue || p.Delay != 9*time.Minute || p.Timeout != 8*time.Second || p.Concurrency != 2 || p.MaxAttempts != 4 || len(p.Backoff) != 2 || p.Backoff[1] != 2*time.Second {
+		t.Fatalf("policy=%+v err=%v", p, err)
+	}
+	for _, field := range []string{"queue: a.*", "delay: 0s", "timeout: -2s", "backoff: [0s]", "concurrency: 0", "max_attempts: 0", "max_attempt: 2"} {
+		if _, _, _, err := Load(writeConfig(t, "jobs:\n  close_order:\n    "+field+"\n")); err == nil {
+			t.Errorf("accepted %s", field)
+		}
+	}
+}

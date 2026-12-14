@@ -1,0 +1,28 @@
+:root{--fg:#18242a;--sub:#627075;--red:#d93b17;--line:#e1e3df;--orange:#ff5a30;color:var(--fg);background:#f6f6f1;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}button,input{font:inherit;color:inherit}button{border:0;cursor:pointer;background:transparent;font-weight:600;padding:10px 15px;border-radius:12px}
+button:hover{filter:brightness(.94)}button:disabled{opacity:.55;cursor:default}.wrap{max-width:1050px;width:92%;margin:auto}.bar,nav,.brand,.pair,.price,.clock{display:flex;align-items:center;gap:12px}.bar{justify-content:space-between}
+header{background:white;border-bottom:1px solid var(--line)}header .wrap{min-height:76px}.brand{padding:0;font-size:23px;font-weight:900;letter-spacing:.06em}
+.dark{background:var(--fg);color:white;padding:9px 22px}.intro{font-size:13px;padding:22px 0 15px;color:var(--sub)}
+#mode:before{content:"";display:inline-block;background:#e48a19;border-radius:50%;width:8px;height:8px;margin-right:7px}#reload{padding-right:0}
+#events{display:flex;overflow:auto;gap:8px}#events button{margin-bottom:14px;white-space:nowrap;background:#eaece8}#events .active{background:#18242a;color:white}
+.card{display:grid;grid-template-columns:1fr 1fr;background:white;border-radius:26px;overflow:hidden;box-shadow:0 8px 40px #192b3710;margin-bottom:22px}
+.art{background:#ffebcd;display:flex;align-items:center}.art svg,.art img{display:block;width:100%;object-fit:contain;max-height:480px}
+.info{padding:clamp(24px,4vw,48px);display:flex;flex-direction:column;justify-content:center}
+.clock{font-size:13px;gap:7px}.clock b{background:#ffece5;padding:4px 10px;color:var(--red);border-radius:7px}.clock time{font:600 15px ui-monospace,monospace;letter-spacing:.04em}
+h1{font-size:clamp(26px,3vw,36px);letter-spacing:-.025em;margin:18px 0 3px;line-height:1.3;overflow-wrap:anywhere}
+p{font-size:14px;color:var(--sub);margin:6px 0}small{color:var(--red);letter-spacing:.05em;font-size:12px;font-weight:700}
+.price{gap:12px;align-items:baseline;margin:15px 0 12px}.price strong{font-size:35px;color:var(--red);letter-spacing:-.025em;font-variant-numeric:tabular-nums}.price del{color:var(--sub)}.price em{font:600 13px system-ui;color:var(--red);background:#fff1e9;padding:4px 9px;border-radius:7px}
+.spec{display:flex;gap:14px;font-size:13px;color:var(--sub);padding-bottom:20px}
+.primary{background:#ea431c;color:#fff;width:100%;padding:14px 10px;font-size:17px;letter-spacing:.025em;margin-top:8px}
+#policy{padding:8px 5px 32px}#policy p{font-size:13px}
+dialog{color:var(--fg);border:0;border-radius:24px;padding:22px 26px 26px;width:min(92%,440px);box-shadow:0 16px 70px #15202635;max-height:90dvh}
+dialog::backdrop{background:#0f1e2b77;backdrop-filter:blur(4px)}#close{font-size:24px;line-height:1;padding:5px;color:var(--sub)}
+h2{font-size:25px;margin:4px 0 18px}
+input{width:100%;background:white;border:1px solid #ccd2d1;border-radius:10px;padding:11px 12px;font-size:16px;min-width:0}
+label{display:block;font-size:14px;margin:12px 0 6px}label input{margin-top:6px}.pair button{flex-shrink:0;color:#b93713;background:#fff0e9}
+#hint,#error{font-size:13px;margin:12px 0}#error{color:#b02c11}#error:empty{display:none}
+#toast{position:fixed;bottom:45px;left:50%;transform:translateX(-50%);padding:12px 24px;background:#172b31;color:white;width:max-content;max-width:90%;border-radius:12px;z-index:10}
+.line{margin-bottom:12px;border-bottom:1px solid var(--line);padding:10px 0 15px}.line:last-child{border:0}.line p,code{font-size:13px;overflow-wrap:anywhere}code{user-select:all}
+.ok{color:#018464;font-weight:700}.wait{padding:15px 0;background:linear-gradient(90deg,#ff6135 50%,#f3e8e3 50%) 0 100%/200% 4px no-repeat;animation:queue 1.2s ease-in-out infinite alternate}
+@keyframes queue{to{background-position:100% 100%}}@media(prefers-reduced-motion:reduce){.wait{animation:none}}
+@media(max-width:710px){header .wrap{min-height:64px}.intro{padding:9px 0}.card{grid-template-columns:1fr;border-radius:20px}.info{padding:21px}.art{max-height:34vh;justify-content:center}.art svg,.art img{max-height:34vh;width:100%}.brand{font-size:20px;gap:8px}.brand svg{width:31px}nav{gap:0;font-size:14px}.dark{padding:9px 14px}h1{margin-top:14px}.spec{padding-bottom:7px}.price{margin:4px 0}.price strong{font-size:31px}dialog{padding:18px 20px}.pair{gap:7px}}

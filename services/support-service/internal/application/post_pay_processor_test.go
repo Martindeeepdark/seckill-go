@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"seckill-common/tracing"
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
 
 	paymentdomain "seckill-support-service/internal/domain/entity"
 )
@@ -53,11 +53,11 @@ func TestPostPayTraceID(t *testing.T) {
 	cards := &traceCards{}
 	sync := &traceSync{}
 	p := NewPostPayProcessor(cards, sync, nil, nil)
-	p.handle(context.Background(), paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskSyncOrder, OrderNo: "O1", RequestTraceID: tid, SyncOrder: &paymentdomain.SyncOrderRequest{OrderNo: "O1", UserID: 7, OrderSource: "SECKILL", PayAmount: 9900, PaidAt: time.Now(), TransactionNo: "T1"}})
+	p.handle(commonlogs.WithTraceID(context.Background(), tid), paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskSyncOrder, OrderNo: "O1", SyncOrder: &paymentdomain.SyncOrderRequest{OrderNo: "O1", UserID: 7, OrderSource: "SECKILL", PayAmount: 9900, PaidAt: time.Now(), TransactionNo: "T1"}})
 	if sync.tid != tid {
 		t.Fatalf("sync tid=%q", sync.tid)
 	}
-	p.handle(context.Background(), paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskIssueCard, OrderNo: "O1", RequestTraceID: tid, IssueCard: &paymentdomain.IssueCardRequest{UserID: 7, OrderNo: "O1", FaceValue: 9900}})
+	p.handle(commonlogs.WithTraceID(context.Background(), tid), paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskIssueCard, OrderNo: "O1", IssueCard: &paymentdomain.IssueCardRequest{UserID: 7, OrderNo: "O1", FaceValue: 9900}})
 	if cards.tid != tid {
 		t.Fatalf("cards tid=%q", cards.tid)
 	}
@@ -66,7 +66,7 @@ func TestPostPayTraceID(t *testing.T) {
 type traceCards struct{ tid string }
 
 func (g *traceCards) IssueCard(ctx context.Context, _ paymentdomain.IssueCardRequest) (string, error) {
-	g.tid = tracing.TraceID(ctx)
+	g.tid = commonlogs.TraceID(ctx)
 	return "FC1", nil
 }
 func (g *traceCards) GetCard(context.Context, string) (paymentdomain.FreeCard, error) {
@@ -84,7 +84,7 @@ func (g *traceCards) UnfreezeCard(context.Context, string) error { return nil }
 type traceSync struct{ tid string }
 
 func (g *traceSync) SyncOrder(ctx context.Context, _ paymentdomain.SyncOrderRequest) error {
-	g.tid = tracing.TraceID(ctx)
+	g.tid = commonlogs.TraceID(ctx)
 	return nil
 }
 func (g *traceSync) GetSyncedOrder(context.Context, string) (paymentdomain.SyncedOrder, error) {

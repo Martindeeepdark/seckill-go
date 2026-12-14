@@ -9,8 +9,6 @@ import (
 
 	"seckill-processor-service/internal/application/usecase"
 	"seckill-processor-service/internal/domain/model"
-
-	"seckill-common/tracing"
 )
 
 // PaymentTimeoutProcessor 支付超时处理器
@@ -51,15 +49,6 @@ func (p *PaymentTimeoutProcessor) Run(ctx context.Context, consumer string) erro
 }
 
 // Handle 处理单个支付超时任务
-// 负责 tracing + 调用 Use Case
-func (p *PaymentTimeoutProcessor) Handle(ctx context.Context, task model.PaymentTimeoutTask) (err error) {
-	ctx, span, requestTraceID := tracing.StartSpan(ctx, "seckill.payment_timeout.handle", task.RequestTraceID)
-	defer func() {
-		tracing.EndSpan(span, err)
-	}()
-	if task.RequestTraceID == "" {
-		task.RequestTraceID = requestTraceID
-	}
-
+func (p *PaymentTimeoutProcessor) Handle(ctx context.Context, task model.PaymentTimeoutTask) error {
 	return p.handlePaymentTimeout.Execute(ctx, task)
 }

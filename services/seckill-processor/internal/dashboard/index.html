@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>秒杀 · 任务监控</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header><div><b><i></i> SECKILL <span>/</span> Jobs</b><aside id="live">控制台</aside></div></header>
+<main>
+<form id="login" class="box">
+<small>SECKILL &nbsp; / &nbsp; OPERATIONS</small><h1>任务监控</h1>
+<p>输入处理器配置的访问令牌，查看任务和队列状态。</p>
+<label>访问令牌<input type="password" autocomplete="off" id="token" required placeholder="JOB_DASHBOARD_TOKEN"></label>
+<button class="primary">进入控制台</button>
+</form>
+<p id="message" role="alert" hidden></p>
+<div id="console" hidden>
+<section class="bar"><div><small id="queue"></small><h1>任务概览</h1></div>
+<div class="actions"><button id="refresh">刷新</button><button id="toggle"></button><button id="logout">退出</button></div></section>
+<div id="alerts"></div>
+<section id="metrics"></section>
+<p id="note"></p>
+<nav id="tabs" aria-label="任务视图"></nav>
+<section class="box">
+<section class="bar" id="filters"><select id="state" aria-label="状态"></select>
+<form id="search"><input id="order" type="search" aria-label="按订单号查找" placeholder="输入完整订单号"><button>查询</button></form></section>
+<div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<div id="pager" class="bar"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+</section>
+<footer>每 5 秒刷新 · 记录保留 24 小时 · 点击 Trace ID 在 Jaeger 中查看</footer>
+</div></main></body></html>

@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	jobs "github.com/Martindeeepdark/go-common/job"
 	"github.com/go-kratos/kratos/v2/registry"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 
 	activityv1 "seckill-api/activity/v1"
@@ -18,15 +21,14 @@ import (
 	paymentv1 "seckill-api/payment/v1"
 	riskv1 "seckill-api/risk/v1"
 	stockv1 "seckill-api/stock/v1"
-
 	"seckill-common/discovery"
 	"seckill-common/logger"
 	"seckill-common/rpcclient"
 	"seckill-common/tracing"
-
 	"seckill-job-service/internal/application/job"
 	jobconfig "seckill-job-service/internal/config"
 	"seckill-job-service/internal/infrastructure/gateway"
+	jobmonitor "seckill-job-service/internal/infrastructure/monitor"
 )
 
 // main 是服务入口函数
@@ -147,9 +149,19 @@ func run(configPath string) error {
 	riskClient := gateway.NewRiskClient(riskv1.NewRiskServiceClient(riskRPC), log, newCB("risk"))
 
 	// 创建任务运行器
+	var monitor *jobs.Store
+	host, _ := os.Hostname()
+	worker := fmt.Sprintf("scheduler-%s-%d", host, os.Getpid())
+	if cfg.RedisAddr != "" {
+		client := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, Password: cfg.RedisPassword, DB: cfg.RedisDB, ContextTimeoutEnabled: true})
+		defer func() { _ = client.Close() }()
+		monitor = jobs.NewStore(client, "seckill:jobs:v1", 24*time.Hour)
+		go monitor.Heartbeats(ctx, jobs.Heartbeat{ID: worker, Queue: "schedule", Concurrency: 10}, func(err error) { log.Warn("scheduler heartbeat", "error", err) })
+	}
 	runner := job.NewRunner(job.Config{
 		RunOnStart:                  jobCfg.RunOnStart,
 		ActivityStatusCheckInterval: jobCfg.ActivityStatusCheckInterval,
+		CompensationThreshold:       jobCfg.CompensationThreshold,
 		TimeoutOrderCheckInterval:   jobCfg.TimeoutOrderCheckInterval,
 		StockReleaseCheckInterval:   jobCfg.StockReleaseCheckInterval,
 		ActivityDataCleanupInterval: jobCfg.ActivityDataCleanupInterval,
@@ -164,6 +176,7 @@ func run(configPath string) error {
 	}, activityClient, orderClient, stockClient, paymentClient, log,
 		job.WithOrderSync(orderSyncClient),
 		job.WithRiskGateway(riskClient),
+		job.WithMonitor(monitor, worker), job.WithRunHook(jobmonitor.Schedule),
 	)
 
 	log.Info("seckill-job started",
