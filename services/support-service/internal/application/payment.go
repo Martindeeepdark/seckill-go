@@ -11,8 +11,6 @@ import (
 
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
 
-	"seckill-common/tracing"
-
 	"seckill-support-service/internal/domain"
 	paymentdomain "seckill-support-service/internal/domain/entity"
 	"seckill-support-service/internal/domain/service"
@@ -269,16 +267,16 @@ func (a *App) issueCardAfterPay(ctx context.Context, order paymentdomain.Order) 
 
 // publishPostPayTasks 发布支付后任务
 func (a *App) publishPostPayTasks(ctx context.Context, order paymentdomain.Order, txn string, paidAt time.Time) (bool, bool) {
-	traceID := tracing.TraceID(ctx)
+
 	syncQueued := true
 	syncReq := paymentdomain.SyncOrderRequest{OrderNo: order.OrderNo, UserID: order.UserID, OrderSource: "SECKILL", TotalAmount: order.PayAmount, PayAmount: order.PayAmount, PaidAt: paidAt, TransactionNo: txn}
-	if err := a.postPayTasks.PublishPostPayTask(ctx, paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskSyncOrder, OrderNo: order.OrderNo, SyncOrder: &syncReq, RequestTraceID: traceID}); err != nil {
+	if err := a.postPayTasks.PublishPostPayTask(ctx, paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskSyncOrder, OrderNo: order.OrderNo, SyncOrder: &syncReq}); err != nil {
 		syncQueued = false
 		commonlogs.CtxWarnf(ctx, "publish sync-order post-pay task failed orderNo=%s error=%v", order.OrderNo, err)
 	}
 	cardQueued := true
 	cardReq := paymentdomain.IssueCardRequest{UserID: order.UserID, OrderNo: order.OrderNo, CardName: "秒杀自由卡", FaceValue: order.PayAmount, ValidDays: 365}
-	if err := a.postPayTasks.PublishPostPayTask(ctx, paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskIssueCard, OrderNo: order.OrderNo, IssueCard: &cardReq, RequestTraceID: traceID}); err != nil {
+	if err := a.postPayTasks.PublishPostPayTask(ctx, paymentdomain.PostPayTask{Type: paymentdomain.PostPayTaskIssueCard, OrderNo: order.OrderNo, IssueCard: &cardReq}); err != nil {
 		cardQueued = false
 		commonlogs.CtxWarnf(ctx, "publish issue-card post-pay task failed orderNo=%s error=%v", order.OrderNo, err)
 	}

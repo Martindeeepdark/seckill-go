@@ -8,7 +8,7 @@ replace (
 )
 
 require (
-	github.com/Martindeeepdark/go-common v0.1.1-0.20261213143408-77fab8c6b055
+	github.com/Martindeeepdark/go-common v0.1.1-0.20261214011504-d039208b9f94
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/nats-io/nats.go v1.52.0
 	github.com/redis/go-redis/v9 v9.20.0

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"seckill-common/tracing"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -32,6 +33,9 @@ func NewRedisPaymentTimeoutQueue(client *goredis.Client, logger *slog.Logger) *R
 
 // PublishPaymentTimeout 发布支付超时任务
 func (q *RedisPaymentTimeoutQueue) PublishPaymentTimeout(ctx context.Context, task model.PaymentTimeoutTask) error {
+	if task.RequestTraceID == "" {
+		task.RequestTraceID = tracing.TraceID(ctx)
+	}
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal payment timeout task: %w", err)
@@ -58,10 +62,10 @@ func (q *RedisPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, c
 
 		// 查询分数小于等于当前时间的任务（已到期）
 		results, err := q.client.ZRangeArgs(ctx, goredis.ZRangeArgs{
-			Key:   paymentTimeoutQueueKey,
-			Start: "-inf",
-			Stop:  fmt.Sprintf("%d", currentUnix()),
-			Count: 10,
+			Key:     paymentTimeoutQueueKey,
+			Start:   "-inf",
+			Stop:    fmt.Sprintf("%d", currentUnix()),
+			Count:   10,
 			ByScore: true,
 		}).Result()
 		if err != nil {
@@ -83,7 +87,8 @@ func (q *RedisPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, c
 				}
 				continue
 			}
-			if err := handler(ctx, task); err != nil {
+			msgCtx, _ := tracing.EnsureTraceID(ctx, task.RequestTraceID)
+			if err := tracing.Consume(msgCtx, "seckill.payment_timeout.handle", task.DueAt, task, handler); err != nil {
 				if q.logger != nil {
 					q.logger.Warn("payment timeout handler error", "orderNo", task.OrderNo, "error", err)
 				}

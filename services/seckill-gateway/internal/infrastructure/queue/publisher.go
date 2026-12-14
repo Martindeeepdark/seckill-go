@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"seckill-common/tracing"
 
 	"github.com/redis/go-redis/v9"
 
@@ -47,7 +48,7 @@ func NewRedisPublisher(addr, password string, db int, logger *slog.Logger) (*Red
 
 // Publish 将 PartInEvent 推送到 Redis 流
 func (p *RedisPublisher) Publish(ctx context.Context, event application.PartInEvent) error {
-	data, err := json.Marshal(toMessage(event))
+	data, err := json.Marshal(toMessage(ctx, event))
 	if err != nil {
 		return fmt.Errorf("marshal event: %w", err)
 	}
@@ -76,10 +77,10 @@ type NopPublisher struct{}
 func (n *NopPublisher) Publish(_ context.Context, _ application.PartInEvent) error { return nil }
 
 // toMessage 将 PartInEvent 转换为消息格式
-func toMessage(event application.PartInEvent) seckillOrderMessage {
+func toMessage(ctx context.Context, event application.PartInEvent) seckillOrderMessage {
 	return seckillOrderMessage{
 		TraceID:        event.TraceID,
-		RequestTraceID: event.TraceID,
+		RequestTraceID: tracing.TraceID(ctx),
 		ActivityNo:     event.ActivityNo,
 		SKUNo:          event.SkuNo,
 		UserID:         event.UserID,

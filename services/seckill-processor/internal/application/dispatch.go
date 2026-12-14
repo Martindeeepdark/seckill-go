@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/Martindeeepdark/go-common/job"
-
-	"seckill-common/tracing"
 	"seckill-processor-service/internal/domain/model"
 )
 
@@ -27,7 +25,7 @@ func WithPaymentJob(pub PaymentTimeoutPublisher, policy job.Policy) SeckillAppOp
 		app.jobs = &paymentTimeoutDispatcher{Policy: policy, CreatedAt: func(j PaymentTimeoutJob) time.Time { return j.CreatedAt },
 			Publish: func(ctx context.Context, d job.Delivery[PaymentTimeoutJob]) error {
 				return pub.PublishPaymentTimeout(ctx, model.PaymentTimeoutTask{
-					OrderNo: d.Body.OrderNo, RequestTraceID: tracing.TraceID(ctx), DueAt: d.DueAt,
+					OrderNo: d.Body.OrderNo, DueAt: d.DueAt,
 				})
 			}}
 	}

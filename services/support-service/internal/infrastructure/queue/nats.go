@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
-	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 	paymentdomain "seckill-support-service/internal/domain/entity"
@@ -54,9 +53,10 @@ func NewNATSPostPayPublisher(url string, stream string, subject string, logger *
 
 // PublishPostPayTask 发布支付后任务
 func (p *NATSPostPayPublisher) PublishPostPayTask(ctx context.Context, task paymentdomain.PostPayTask) (publishErr error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.subject, task.RequestTraceID, tracing.Producer)
 	defer func() { tracing.EndSpan(span, publishErr) }()
 	// 序列化任务
+	task.RequestTraceID = tracing.TraceID(ctx)
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal post-pay task")
@@ -72,8 +72,7 @@ func (p *NATSPostPayPublisher) PublishPostPayTask(ctx context.Context, task paym
 		return fmt.Errorf("publish nats post-pay task")
 	}
 	if p.logger != nil {
-		p.logger.Info("post-pay task published to nats",
-			"traceId", task.RequestTraceID,
+		p.logger.InfoContext(ctx, "post-pay task published to nats",
 			"orderNo", task.OrderNo,
 			"type", task.Type,
 			"subject", p.subject,
@@ -131,16 +130,6 @@ func (p *NATSPostPayPublisher) ensureStream() error {
 // traceHeaders 创建追踪头
 func traceHeaders(ctx context.Context, fallbackTraceID string) nats.Header {
 	headers := nats.Header{}
-	traceID := tracing.TraceID(ctx)
-	if traceID == "" {
-		traceID = fallbackTraceID
-	}
-	if traceID != "" {
-		headers.Set(tracing.HeaderTraceID, traceID)
-		headers.Set(tracing.HeaderRequestID, traceID)
-	}
-	if traceParent := tracing.TraceParent(ctx); traceParent != "" {
-		headers.Set(tracing.HeaderTraceParent, traceParent)
-	}
+	tracing.Inject(ctx, fallbackTraceID, headers.Set)
 	return headers
 }

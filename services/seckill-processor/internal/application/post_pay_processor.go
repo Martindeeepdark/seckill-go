@@ -9,9 +9,6 @@ import (
 
 	"seckill-processor-service/internal/application/usecase"
 	"seckill-processor-service/internal/domain/model"
-
-	"go.opentelemetry.io/otel/trace"
-	"seckill-common/tracing"
 )
 
 // PostPayProcessor 支付后任务处理器
@@ -52,15 +49,6 @@ func (p *PostPayProcessor) Run(ctx context.Context, consumer string) error {
 }
 
 // handle 处理单个支付后任务
-// 负责 tracing + 调用 Use Case
-func (p *PostPayProcessor) handle(ctx context.Context, task model.PostPayTask) (err error) {
-	ctx, span, requestTraceID := tracing.StartSpan(ctx, "support.post_pay.handle", task.RequestTraceID, trace.WithSpanKind(trace.SpanKindConsumer))
-	defer func() {
-		tracing.EndSpan(span, err)
-	}()
-	if task.RequestTraceID == "" {
-		task.RequestTraceID = requestTraceID
-	}
-
+func (p *PostPayProcessor) handle(ctx context.Context, task model.PostPayTask) error {
 	return p.handlePostPay.Execute(ctx, task)
 }

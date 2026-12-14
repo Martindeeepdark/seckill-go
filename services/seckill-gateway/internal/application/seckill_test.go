@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"seckill-common/tracing"
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
 
 	"seckill-gateway-service/internal/config"
 )
@@ -30,12 +30,12 @@ func TestPartInRecordsSeckillActionAfterSuccessfulQueue(t *testing.T) {
 	)
 
 	traceID := "11111111111111111111111111111111"
-	result, err := app.PartIn(tracing.WithTraceID(context.Background(), traceID), 7, "A1", "S1", "127.0.0.1", "", 2, "")
+	result, err := app.PartIn(commonlogs.WithTraceID(context.Background(), traceID), 7, "A1", "S1", "127.0.0.1", "", 2, "")
 	if err != nil {
 		t.Fatalf("PartIn returned error: %v", err)
 	}
-	if result.Token != traceID || !result.Queued {
-		t.Fatalf("result = %+v, want queued %s", result, traceID)
+	if result.Token == "" || result.Token == traceID || !result.Queued {
+		t.Fatalf("result = %+v, want fresh token distinct from %s", result, traceID)
 	}
 	if result.Code != seckillSuccessCode || result.Message != seckillSuccessMessage || result.SKUNo != "S1" {
 		t.Fatalf("result = %+v, want Java success code/message/skuId", result)
@@ -53,7 +53,7 @@ func TestPartInRecordsSeckillActionAfterSuccessfulQueue(t *testing.T) {
 	if record.CreatedAt.IsZero() {
 		t.Fatal("risk record CreatedAt is zero")
 	}
-	for _, want := range []string{"activityNo=A1", "skuNo=S1", "quantity=2", "traceId=" + traceID} {
+	for _, want := range []string{"activityNo=A1", "skuNo=S1", "quantity=2", "traceId=" + result.Token} {
 		if !strings.Contains(record.RequestInfo, want) {
 			t.Fatalf("request info %q missing %q", record.RequestInfo, want)
 		}
@@ -245,12 +245,12 @@ func TestPartInStoresQueuedTraceAfterSuccessfulPublish(t *testing.T) {
 		WithQueueStateStore(queueState),
 	)
 
-	_, err := app.PartIn(tracing.WithTraceID(context.Background(), traceID), 7, "A1", "S1", "127.0.0.1", "", 1, "")
+	result, err := app.PartIn(commonlogs.WithTraceID(context.Background(), traceID), 7, "A1", "S1", "127.0.0.1", "", 1, "")
 	if err != nil {
 		t.Fatalf("PartIn returned error: %v", err)
 	}
-	if queueState.setUserID != 7 || queueState.setActivityNo != "A1" || queueState.setTraceID != traceID {
-		t.Fatalf("queued state = user %d activity %s trace %s, want 7/A1/%s", queueState.setUserID, queueState.setActivityNo, queueState.setTraceID, traceID)
+	if queueState.setUserID != 7 || queueState.setActivityNo != "A1" || queueState.setTraceID != result.Token || result.Token == traceID {
+		t.Fatalf("queued state = user %d activity %s trace %s, want 7/A1/%s", queueState.setUserID, queueState.setActivityNo, queueState.setTraceID, result.Token)
 	}
 	if queueState.setTTL != queueStateTTL {
 		t.Fatalf("queued ttl = %s, want %s", queueState.setTTL, queueStateTTL)
@@ -387,7 +387,7 @@ func (s *fakeResultStore) Get(context.Context, string) (*SeckillResult, error) {
 }
 
 func (p *fakeQueuePublisher) Publish(ctx context.Context, event PartInEvent) error {
-	p.traceIDSeen = tracing.TraceID(ctx)
+	p.traceIDSeen = commonlogs.TraceID(ctx)
 	p.events = append(p.events, event)
 	return nil
 }
@@ -509,8 +509,8 @@ func TestFastPathUsesPipelineAcquirerWhenAvailable(t *testing.T) {
 		WithPipelineAcquirer(acquirer),
 	)
 
-	traceID := tracing.NewTraceID()
-	partInCtx := tracing.WithTraceID(context.Background(), traceID)
+	traceID := "0123456789abcdef0123456789abcdef"
+	partInCtx := commonlogs.WithTraceID(context.Background(), traceID)
 	result, err := app.PartIn(partInCtx, 7, "A1", "S1", "127.0.0.1", "", 1, "")
 	if err != nil {
 		t.Fatalf("PartIn returned error: %v", err)
@@ -526,9 +526,9 @@ func TestFastPathUsesPipelineAcquirerWhenAvailable(t *testing.T) {
 	if acquirer.calledUser != 7 {
 		t.Fatalf("acquirer userID = %d, want 7", acquirer.calledUser)
 	}
-		if !strings.HasPrefix(acquirer.calledKey, "seckill:order:result:") {
-			t.Fatalf("acquirer resultKey = %q, want prefix seckill:order:result:", acquirer.calledKey)
-		}
+	if !strings.HasPrefix(acquirer.calledKey, "seckill:order:result:") {
+		t.Fatalf("acquirer resultKey = %q, want prefix seckill:order:result:", acquirer.calledKey)
+	}
 }
 
 func TestFastPathPipelineRejectsWhenRateLimited(t *testing.T) {

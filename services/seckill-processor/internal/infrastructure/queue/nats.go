@@ -12,7 +12,6 @@ import (
 
 	"github.com/Martindeeepdark/go-common/job"
 	"github.com/nats-io/nats.go"
-	"go.opentelemetry.io/otel/trace"
 
 	commonerrors "seckill-common/errors"
 	"seckill-common/tracing"
@@ -63,7 +62,7 @@ func (q *NATSMessageQueue) ensureStream() error {
 
 // Publish 发布秒杀消息
 func (q *NATSMessageQueue) Publish(ctx context.Context, message model.SeckillMessage) (publishErr error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, firstNonEmpty(message.RequestTraceID, message.TraceID), trace.WithSpanKind(trace.SpanKindProducer))
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, firstNonEmpty(message.RequestTraceID, message.TraceID), tracing.Producer)
 	defer func() { tracing.EndSpan(span, publishErr) }()
 	data, err := json.Marshal(message)
 	if err != nil {
@@ -124,18 +123,18 @@ func (q *NATSMessageQueue) Consume(ctx context.Context, group string, _ string, 
 			if message.TraceID == "" {
 				message.TraceID = traceID
 			}
-			if err := handler(msgCtx, message); err != nil {
+			if err := tracing.Consume(msgCtx, "seckill.processor.process", time.Time{}, message, handler); err != nil {
 				if commonerrors.IsTerminal(err) {
 					// 终端错误，确认消息不再重试
 					if q.logger != nil {
-						q.logger.Warn("nats seckill handler terminal error, acking", "traceId", message.TraceID, "error", err)
+						q.logger.WarnContext(msgCtx, "nats seckill handler terminal error, acking", "queueToken", message.TraceID, "error", err)
 					}
 					ackWithLog(q.logger, msg, "ack terminal seckill message")
 					continue
 				}
 				// 非终端错误，拒绝消息以便重试
 				if q.logger != nil {
-					q.logger.Warn("nats seckill handler failed", "traceId", message.TraceID, "error", err)
+					q.logger.WarnContext(msgCtx, "nats seckill handler failed", "queueToken", message.TraceID, "error", err)
 				}
 				nakWithLog(q.logger, msg, "nak seckill message")
 				continue
@@ -199,8 +198,9 @@ func NewNATSPostPayQueue(cfg config.NATSConfig, logger *slog.Logger) (*NATSPostP
 
 // PublishPostPayTask 发布支付后任务
 func (q *NATSPostPayQueue) PublishPostPayTask(ctx context.Context, task model.PostPayTask) (publishErr error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, tracing.Producer)
 	defer func() { tracing.EndSpan(span, publishErr) }()
+	task.RequestTraceID = tracing.TraceID(ctx)
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal post-pay task: %w", err)
@@ -252,16 +252,16 @@ func (q *NATSPostPayQueue) ConsumePostPayTasks(ctx context.Context, _ string, ha
 			if task.RequestTraceID == "" {
 				task.RequestTraceID = traceID
 			}
-			if err := handler(msgCtx, task); err != nil {
+			if err := tracing.Consume(msgCtx, "support.post_pay.handle", time.Time{}, task, handler); err != nil {
 				if commonerrors.IsTerminal(err) {
 					if q.logger != nil {
-						q.logger.Warn("nats post-pay handler terminal error, acking", "orderNo", task.OrderNo, "error", err)
+						q.logger.WarnContext(msgCtx, "nats post-pay handler terminal error, acking", "orderNo", task.OrderNo, "error", err)
 					}
 					ackWithLog(q.logger, msg, "ack terminal post-pay task")
 					continue
 				}
 				if q.logger != nil {
-					q.logger.Warn("nats post-pay handler failed", "orderNo", task.OrderNo, "error", err)
+					q.logger.WarnContext(msgCtx, "nats post-pay handler failed", "orderNo", task.OrderNo, "error", err)
 				}
 				nakWithLog(q.logger, msg, "nak post-pay task")
 				continue
@@ -332,16 +332,17 @@ func NewNATSPaymentTimeoutQueue(cfg config.NATSConfig, logger *slog.Logger, work
 
 // PublishPaymentTimeout 发布支付超时任务
 func (q *NATSPaymentTimeoutQueue) PublishPaymentTimeout(ctx context.Context, task model.PaymentTimeoutTask) (publishErr error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+q.subject, task.RequestTraceID, tracing.Producer)
 	defer func() {
 		tracing.EndSpan(span, publishErr)
 		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
 		r := job.Record{Name: "close_order", Queue: q.subject, Ref: task.OrderNo, TraceID: tracing.TraceID(ctx), TraceParent: tracing.TraceParent(ctx), DueAt: task.DueAt}
 		if err := q.worker.Store.Published(recordCtx, r, publishErr); err != nil && q.logger != nil {
-			q.logger.Warn("record job publication", "error", err)
+			q.logger.WarnContext(recordCtx, "record job publication", "error", err)
 		}
 	}()
+	task.RequestTraceID = tracing.TraceID(ctx)
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal payment timeout task: %w", err)
@@ -401,11 +402,11 @@ func (q *NATSPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, _ 
 					task.RequestTraceID = traceID
 				}
 				d, err := q.worker.Handle(msgCtx, job.Record{Name: "close_order", Ref: task.OrderNo, DueAt: task.DueAt, TraceID: traceID, TraceParent: tracing.TraceParent(msgCtx)}, func(c context.Context) error {
-					return handler(c, task)
+					return tracing.Consume(c, "seckill.payment_timeout.handle", task.DueAt, task, handler)
 				})
 				if err == nil && d.Ack {
 					if d.Record.State == job.Failed && q.logger != nil {
-						q.logger.Error("close_order failed", "job", d.Record.ID, "attempt", d.Record.Attempt)
+						q.logger.ErrorContext(msgCtx, "close_order failed", "job", d.Record.ID, "attempt", d.Record.Attempt)
 					}
 					ackWithLog(q.logger, msg, "ack payment timeout task")
 					continue
@@ -414,7 +415,7 @@ func (q *NATSPaymentTimeoutQueue) ConsumePaymentTimeouts(ctx context.Context, _ 
 				if err != nil || delay <= 0 {
 					delay = q.retryDelay
 					if q.logger != nil {
-						q.logger.Warn("job ledger unavailable or lease lost", "error", err)
+						q.logger.WarnContext(msgCtx, "job ledger unavailable or lease lost", "error", err)
 					}
 				}
 				nakWithDelayLog(q.logger, msg, delay, "defer payment timeout task")
@@ -482,17 +483,7 @@ func connectNATS(url string, name string) (*nats.Conn, error) {
 // traceHeaders 从上下文提取追踪信息并转换为 NATS 消息头
 func traceHeaders(ctx context.Context, fallbackTraceID string) nats.Header {
 	headers := nats.Header{}
-	traceID := tracing.TraceID(ctx)
-	if traceID == "" {
-		traceID = fallbackTraceID
-	}
-	if traceID != "" {
-		headers.Set(tracing.HeaderTraceID, traceID)
-		headers.Set(tracing.HeaderRequestID, traceID)
-	}
-	if traceParent := tracing.TraceParent(ctx); traceParent != "" {
-		headers.Set(tracing.HeaderTraceParent, traceParent)
-	}
+	tracing.Inject(ctx, fallbackTraceID, headers.Set)
 	return headers
 }
 

@@ -28,6 +28,7 @@ import (
 	"seckill-job-service/internal/application/job"
 	jobconfig "seckill-job-service/internal/config"
 	"seckill-job-service/internal/infrastructure/gateway"
+	jobmonitor "seckill-job-service/internal/infrastructure/monitor"
 )
 
 // main 是服务入口函数
@@ -175,7 +176,7 @@ func run(configPath string) error {
 	}, activityClient, orderClient, stockClient, paymentClient, log,
 		job.WithOrderSync(orderSyncClient),
 		job.WithRiskGateway(riskClient),
-		job.WithMonitor(monitor, worker),
+		job.WithMonitor(monitor, worker), job.WithRunHook(jobmonitor.Schedule),
 	)
 
 	log.Info("seckill-job started",

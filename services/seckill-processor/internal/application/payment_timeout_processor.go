@@ -6,15 +6,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"seckill-processor-service/internal/application/usecase"
 	"seckill-processor-service/internal/domain/model"
-
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
-
-	"seckill-common/tracing"
 )
 
 // PaymentTimeoutProcessor 支付超时处理器
@@ -55,23 +49,6 @@ func (p *PaymentTimeoutProcessor) Run(ctx context.Context, consumer string) erro
 }
 
 // Handle 处理单个支付超时任务
-// 负责 tracing + 调用 Use Case
-func (p *PaymentTimeoutProcessor) Handle(ctx context.Context, task model.PaymentTimeoutTask) (err error) {
-	ctx, span, requestTraceID := tracing.StartSpan(ctx, "seckill.payment_timeout.handle", task.RequestTraceID, trace.WithSpanKind(trace.SpanKindConsumer))
-	defer func() {
-		outcome := "succeeded"
-		if err != nil {
-			outcome = "failed"
-		}
-		span.SetAttributes(attribute.String("job.outcome", outcome))
-		tracing.EndSpan(span, err)
-	}()
-	if !task.DueAt.IsZero() {
-		span.SetAttributes(attribute.Int64("job.lateness_ms", max(0, time.Since(task.DueAt).Milliseconds())))
-	}
-	if task.RequestTraceID == "" {
-		task.RequestTraceID = requestTraceID
-	}
-
+func (p *PaymentTimeoutProcessor) Handle(ctx context.Context, task model.PaymentTimeoutTask) error {
 	return p.handlePaymentTimeout.Execute(ctx, task)
 }
