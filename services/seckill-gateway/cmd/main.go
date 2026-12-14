@@ -230,6 +230,7 @@ func start(configPath string) error {
 	// 初始化 WorkerPool 用于快速路径处理：HTTP handler 异步提交事件，
 	// worker 在后台完成校验和发布。
 	workerCfg := application.DefaultWorkerPoolConfig()
+	workerCfg.Prepare = tracing.PrepareWorker
 	workerCfg.QueueSize = 50000
 	workerCfg.WorkerCount = 200
 	workerPool := application.NewWorkerPool(

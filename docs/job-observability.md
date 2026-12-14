@@ -1,5 +1,21 @@
 # 秒杀任务监控与 Jaeger 联调
 
+## 日志关联与上报开关
+
+默认构建包含 OpenTelemetry。应用和领域代码只传递 context，业务日志使用 InfoContext、WarnContext 或 commonlogs.CtxInfof。跨 goroutine 保留关联信息，取消和超时由工作协程控制。不要把 HTTP 请求或 W3C 头放进订单事件。
+
+| 方式 | 日志关联 | 上报 |
+| --- | --- | --- |
+| 默认构建，SECKILL_TRACE_ENABLED=false | 本地 SDK 生成上下文，跨服务保持同一 traceId | 不创建导出器 |
+| 默认构建，SECKILL_TRACE_ENABLED=true | 同上 | 发送至 SECKILL_TRACE_ENDPOINT |
+| OTEL_SDK_DISABLED=true 或构建时加 -tags nootel | 保留关联 ID，透传已有的 W3C v00 父节点 | 不创建 SDK 或导出器 |
+
+SECKILL_TRACE_ENABLED 覆盖 YAML 的 trace.enabled。OTEL_TRACES_EXPORTER=none 禁止导出。SDK 和导出器在进程启动时配置，修改后重启。无 SDK 构建示例为 `GOFLAGS=-tags=nootel bash scripts/docker-build.sh`。可选模块仍列在 go.mod 中，运行 `bash scripts/check-tracing.sh` 验证编译依赖。
+
+**查日志**时取抢购响应头 X-Trace-Id 或响应体 requestTraceId，按 JSON 字段 traceId 搜索网关、处理器及下游服务。成功的 gRPC 方法日志为 debug，失败时为 warn。只记录方法名和状态码。分布式日志关联在关闭导出时仍可使用，Jaeger 中只会有已采样并上报的链路。
+
+**查订单**时用 data.token，轮询接口仍接收字段 traceId。旧消息的 traceId 和订单表 trace_id 沿用原字段名，表示业务凭证。日志对应字段为 queueToken。同一分布式链路可以发起多次抢购，每次独立生成凭证。重投同一条队列消息沿用原凭证。重复发送 X-Trace-Id 不再实现 HTTP 去重。
+
 ## 在开发环境运行
 
 使用 Go 1.25+、Docker Compose v2、OpenSSL、curl 和 Bash。从仓库根目录执行。构建按各服务的 go.mod 和 go.sum 拉取依赖，无需本地 go-common。这里用单个处理器暴露面板，多实例时只给一个实例映射管理端口。
@@ -21,12 +37,12 @@ REDIS_PORT=16379 bash scripts/smoke-setup.sh
 
 ```bash
 curl -fsS -H "Authorization: Bearer $JOB_DASHBOARD_TOKEN" http://127.0.0.1:8090/api/overview
-curl -fsS -H 'X-User-Id: 30010' -H 'Content-Type: application/json' \
+curl -i -fsS -H 'X-User-Id: 30010' -H 'Content-Type: application/json' \
   -d '{"activityNo":"1001","skuNo":"SKU001","quantity":1,"machineToken":"smoke"}' \
   http://127.0.0.1:8080/api/seckill/part-in
 ```
 
-1. 保存响应中的 data.token，在 [Jaeger](http://127.0.0.1:16686) 搜索这个 Trace ID。异步执行结束后刷新一次。正常情况下可以看到网关、NATS、处理器、下游 gRPC、超时关单和库存回补。定时任务各自创建根 span，在 seckill-job 下查询。
+1. 保存响应顶层的 requestTraceId，在 [Jaeger](http://127.0.0.1:16686) 搜索这个 Trace ID。异步执行结束后刷新一次。正常情况下可以看到网关、NATS、处理器、下游 gRPC、超时关单和库存回补。定时任务各自创建根 span，在 seckill-job 下查询。
 2. 在支付窗口内点「暂停关单」。超过到期时间后，该任务仍显示等待，执行次数为 0。点「恢复关单」，可用完整订单号查询结果，点击 Trace ID 查看同一条链路。
 3. 仅在隔离环境演练重试。暂停后用新用户创建一笔订单，确认任务已入队，停止 order-service，再恢复关单。临时错误用尽 3 次执行机会后显示失败。恢复订单服务，待服务发现和健康检查恢复，点一次「重试」。重放沿用原始订单号、到期时间和生产者 traceparent。确认订单已关闭、库存只回补一次。
 4. 结束后运行 `docker compose down`。开发用 Jaeger 使用内存存储，重启后历史链路会消失。

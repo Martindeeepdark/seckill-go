@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
-	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 
@@ -70,9 +69,9 @@ func (p *NATSPublisher) ensureStream() error {
 
 // Publish 将 PartInEvent 推送到 NATS JetStream
 func (p *NATSPublisher) Publish(ctx context.Context, event application.PartInEvent) (publishErr error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.subject, event.TraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.subject, "", tracing.Producer)
 	defer func() { tracing.EndSpan(span, publishErr) }()
-	data, err := json.Marshal(toMessage(event))
+	data, err := json.Marshal(toMessage(ctx, event))
 	if err != nil {
 		return fmt.Errorf("marshal seckill message: %w", err)
 	}
@@ -81,19 +80,13 @@ func (p *NATSPublisher) Publish(ctx context.Context, event application.PartInEve
 		Header:  nats.Header{},
 		Data:    data,
 	}
-	if event.TraceID != "" {
-		msg.Header.Set(tracing.HeaderTraceID, event.TraceID)
-		msg.Header.Set(tracing.HeaderRequestID, event.TraceID)
-	}
-	if traceParent := tracing.TraceParent(ctx); traceParent != "" {
-		msg.Header.Set(tracing.HeaderTraceParent, traceParent)
-	}
+	tracing.Inject(ctx, "", msg.Header.Set)
 	if _, err := p.js.PublishMsg(msg, nats.Context(ctx)); err != nil {
 		return fmt.Errorf("publish nats seckill message: %w", err)
 	}
 	if p.logger != nil {
-		p.logger.Info("part-in event published to nats",
-			"traceId", event.TraceID,
+		p.logger.InfoContext(ctx, "part-in event published to nats",
+			"queueToken", event.TraceID,
 			"userId", event.UserID,
 			"activityNo", event.ActivityNo,
 			"subject", p.subject,
@@ -104,8 +97,9 @@ func (p *NATSPublisher) Publish(ctx context.Context, event application.PartInEve
 
 // PublishPostPayTask 发布支付后任务到 NATS
 func (p *NATSPublisher) PublishPostPayTask(ctx context.Context, task application.PostPayTask) (publishErr error) {
-	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.postPaySubject, task.RequestTraceID, trace.WithSpanKind(trace.SpanKindProducer))
+	ctx, span, _ := tracing.StartSpan(ctx, "nats.publish "+p.postPaySubject, task.RequestTraceID, tracing.Producer)
 	defer func() { tracing.EndSpan(span, publishErr) }()
+	task.RequestTraceID = tracing.TraceID(ctx)
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal post-pay task: %w", err)
@@ -115,19 +109,12 @@ func (p *NATSPublisher) PublishPostPayTask(ctx context.Context, task application
 		Header:  nats.Header{},
 		Data:    data,
 	}
-	if task.RequestTraceID != "" {
-		msg.Header.Set(tracing.HeaderTraceID, task.RequestTraceID)
-		msg.Header.Set(tracing.HeaderRequestID, task.RequestTraceID)
-	}
-	if traceParent := tracing.TraceParent(ctx); traceParent != "" {
-		msg.Header.Set(tracing.HeaderTraceParent, traceParent)
-	}
+	tracing.Inject(ctx, "", msg.Header.Set)
 	if _, err := p.js.PublishMsg(msg, nats.Context(ctx)); err != nil {
 		return fmt.Errorf("publish nats post-pay task: %w", err)
 	}
 	if p.logger != nil {
-		p.logger.Info("post-pay task published to nats",
-			"traceId", task.RequestTraceID,
+		p.logger.InfoContext(ctx, "post-pay task published to nats",
 			"orderNo", task.OrderNo,
 			"type", task.Type,
 			"subject", p.postPaySubject,

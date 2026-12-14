@@ -1,20 +1,13 @@
-// Package tracing 提供分布式链路追踪功能
+// Package tracing transports correlation headers. Recording is optional.
 package tracing
 
 import (
 	"context"
-	cryptorand "crypto/rand"
-	"crypto/sha256"
-	"fmt"
+	"encoding/hex"
 	"strings"
-	"time"
 
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
-	commontrace "github.com/Martindeeepdark/go-common/trace/otel"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/trace"
+	"seckill-common/requestid"
 )
 
 const (
@@ -36,34 +29,30 @@ const (
 
 type traceIDKey struct{}
 
-// NewTraceID 生成新的追踪 ID
-// 使用加密随机数生成 W3C 标准的 16 字节追踪 ID
-func NewTraceID() string {
-	var b [16]byte
-	if _, err := cryptorand.Read(b[:]); err != nil {
-		// 随机数生成失败时，使用时间戳回退方案
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%d", time.Now().UnixNano())))
-		copy(b[:], sum[:16])
+type parentKey struct{}
+
+func NewTraceID() string { return requestid.New() }
+
+func NormalizeTraceID(id string) string {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if len(id) != 32 || id == "00000000000000000000000000000000" {
+		return ""
 	}
-	traceID := trace.TraceID(b)
-	if !traceID.IsValid() {
-		return NewTraceID()
+	if _, err := hex.DecodeString(id); err != nil {
+		return ""
 	}
-	return traceID.String()
+	return id
 }
 
-// NormalizeTraceID 规范化追踪 ID
-// 转换为小写并验证格式
-func NormalizeTraceID(traceID string) string {
-	traceID = strings.ToLower(strings.TrimSpace(traceID))
-	if traceID == "" {
+// Validate the fixed fields of W3C version 00 without depending on a tracer.
+func traceIDFromTraceParent(h string) string {
+	if len(h) != 55 || h[:3] != "00-" || h[35] != '-' || h[52] != '-' || h[36:52] == "0000000000000000" || strings.ToLower(h) != h {
 		return ""
 	}
-	value, err := trace.TraceIDFromHex(traceID)
-	if err != nil || !value.IsValid() {
+	if _, err := hex.DecodeString(h[36:52] + h[53:]); err != nil {
 		return ""
 	}
-	return value.String()
+	return NormalizeTraceID(h[3:35])
 }
 
 // TraceIDFromCarrier 从载体（如 HTTP 头）中提取追踪 ID
@@ -116,9 +105,14 @@ func ContextFromParent(ctx context.Context, parent, customID, fallback string) (
 		ctx = context.Background()
 	}
 	customID = NormalizeTraceID(customID)
-	if sc := spanContextFromTraceParent(parent); sc.IsValid() && (customID == "" || sc.TraceID().String() == customID) {
-		ctx = trace.ContextWithRemoteSpanContext(ctx, sc)
-		return WithTraceID(ctx, sc.TraceID().String()), sc.TraceID().String()
+	parent = strings.TrimSpace(parent)
+	if id := traceIDFromTraceParent(parent); id != "" && (customID == "" || id == customID) {
+		ctx = WithTraceID(ctx, id)
+		ctx = context.WithValue(ctx, parentKey{}, parent)
+		if active != nil {
+			ctx = active.extract(ctx, parent)
+		}
+		return ctx, id
 	}
 	if customID != "" {
 		return WithTraceID(ctx, customID), customID
@@ -126,114 +120,58 @@ func ContextFromParent(ctx context.Context, parent, customID, fallback string) (
 	return EnsureTraceID(ctx, fallback)
 }
 
-// WithTraceID 将追踪 ID 添加到上下文中
-// 同时设置 OpenTelemetry 的 SpanContext 和标准 logs key
-func WithTraceID(ctx context.Context, traceID string) context.Context {
+func WithTraceID(ctx context.Context, id string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	traceID = NormalizeTraceID(traceID)
-	if traceID == "" {
+	id = NormalizeTraceID(id)
+	if id == "" {
 		return ctx
 	}
-
-	// 1. 设置私有 key（用于当前包的 TraceID() 函数）
-	ctx = context.WithValue(ctx, traceIDKey{}, traceID)
-
-	// 2. 设置标准 logs key（供 commonlogs 使用）
-	ctx = commonlogs.WithTraceID(ctx, traceID)
-
-	// 只有 Trace ID 时由 SDK 创建根 span。伪造远端父节点会导致 Jaeger 报缺失父节点。
-	// 已经恢复完整上下文时保留原有 span ID 和采样决定。
-	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() && sc.TraceID().String() == traceID {
-		return ctx
+	ctx = commonlogs.WithTraceID(context.WithValue(ctx, traceIDKey{}, id), id)
+	if active != nil {
+		return active.bind(ctx, id)
 	}
-	tid, _ := trace.TraceIDFromHex(traceID)
-	return trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid}))
+	return ctx
 }
 
-// TraceID 从上下文中获取追踪 ID
-// 优先从自定义键获取，其次从 OpenTelemetry 获取
 func TraceID(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
-	if traceID, ok := ctx.Value(traceIDKey{}).(string); ok {
-		if traceID = NormalizeTraceID(traceID); traceID != "" {
-			return traceID
-		}
+	if id, _ := ctx.Value(traceIDKey{}).(string); id != "" {
+		return id
 	}
-	if traceID := NormalizeTraceID(commontrace.TraceID(ctx)); traceID != "" {
-		return traceID
-	}
-	span := trace.SpanFromContext(ctx)
-	if span.SpanContext().HasTraceID() {
-		return span.SpanContext().TraceID().String()
+	if active != nil {
+		return active.id(ctx)
 	}
 	return ""
 }
 
-// TraceParent 生成 W3C traceparent 头值
-// 格式：00-{traceID}-{spanID}-{flags}
 func TraceParent(ctx context.Context) string {
 	if ctx == nil {
 		return ""
 	}
-	spanContext := trace.SpanFromContext(ctx).SpanContext()
-	if !spanContext.HasTraceID() || !spanContext.HasSpanID() {
+	if active != nil {
+		return active.parent(ctx)
+	}
+	parent, _ := ctx.Value(parentKey{}).(string)
+	if traceIDFromTraceParent(parent) != TraceID(ctx) {
 		return ""
 	}
-	flags := "00"
-	if spanContext.TraceFlags()&trace.FlagsSampled == trace.FlagsSampled {
-		flags = "01"
-	}
-	return fmt.Sprintf("00-%s-%s-%s", spanContext.TraceID().String(), spanContext.SpanID().String(), flags)
+	return parent
 }
 
-// EnsureTraceID 确保上下文中存在追踪 ID
-// 如果不存在则生成新的
-func EnsureTraceID(ctx context.Context, traceID string) (context.Context, string) {
-	if ctx == nil {
-		ctx = context.Background()
+func EnsureTraceID(ctx context.Context, id string) (context.Context, string) {
+	id = NormalizeTraceID(id)
+	current := TraceID(ctx)
+	if current != "" && (id == "" || id == current) {
+		return ctx, current
 	}
-	traceID = NormalizeTraceID(traceID)
-	if traceID == "" {
-		if existing := TraceID(ctx); existing != "" {
-			if stored, ok := ctx.Value(traceIDKey{}).(string); !ok || NormalizeTraceID(stored) != existing {
-				ctx = context.WithValue(ctx, traceIDKey{}, existing)
-			}
-			return ctx, existing
-		}
-		traceID = NewTraceID()
+	if id == "" {
+		id = NewTraceID()
 	}
-	if existing := TraceID(ctx); existing == traceID {
-		if stored, ok := ctx.Value(traceIDKey{}).(string); !ok || NormalizeTraceID(stored) != traceID {
-			ctx = context.WithValue(ctx, traceIDKey{}, traceID)
-		}
-		return ctx, traceID
-	}
-	return WithTraceID(ctx, traceID), traceID
-}
-
-// StartSpan 创建新的追踪 span
-// 返回带有 span 的上下文、span 实例和追踪 ID
-func StartSpan(ctx context.Context, name string, incomingTraceID string, opts ...trace.SpanStartOption) (context.Context, trace.Span, string) {
-	ctx, traceID := EnsureTraceID(ctx, incomingTraceID)
-	ctx, span := otel.Tracer("seckill").Start(ctx, name, opts...)
-	if spanTraceID := TraceID(ctx); spanTraceID != "" {
-		traceID = spanTraceID
-		ctx = context.WithValue(ctx, traceIDKey{}, traceID)
-	}
-	return ctx, span, traceID
-}
-
-// traceIDFromTraceParent 从 W3C traceparent 头中提取追踪 ID
-func traceIDFromTraceParent(header string) string {
-	spanContext := spanContextFromTraceParent(header)
-	if !spanContext.IsValid() {
-		return ""
-	}
-	return spanContext.TraceID().String()
+	return WithTraceID(ctx, id), id
 }
 
 func customTraceIDFromCarrier(get func(string) string) string {
@@ -249,25 +187,4 @@ func customTraceIDFromCarrier(get func(string) string) string {
 		}
 	}
 	return ""
-}
-
-func spanContextFromTraceParent(header string) trace.SpanContext {
-	if header == "" {
-		return trace.SpanContext{}
-	}
-	ctx := propagation.TraceContext{}.Extract(context.Background(), propagation.MapCarrier{HeaderTraceParent: strings.TrimSpace(header)})
-	return trace.SpanContextFromContext(ctx)
-}
-
-// EndSpan 结束 span
-// 如果有错误，记录错误并设置状态
-func EndSpan(span trace.Span, err error) {
-	if span == nil {
-		return
-	}
-	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-	}
-	span.End()
 }

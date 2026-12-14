@@ -4,9 +4,10 @@ package interceptor
 import (
 	"context"
 
-	"go.opentelemetry.io/otel/trace"
+	commonlogs "github.com/Martindeeepdark/go-common/logs"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"seckill-common/tracing"
 )
@@ -16,8 +17,13 @@ import (
 func TraceUnaryServerInterceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		ctx, traceID := contextFromIncomingMetadata(ctx)
-		ctx, span, _ := tracing.StartSpan(ctx, "gRPC "+info.FullMethod, traceID, trace.WithSpanKind(trace.SpanKindServer))
+		ctx, span, _ := tracing.StartSpan(ctx, "gRPC "+info.FullMethod, traceID, tracing.Server)
 		resp, err := handler(ctx, req)
+		if err != nil {
+			commonlogs.CtxWarnf(ctx, "grpc method=%s code=%s", info.FullMethod, status.Code(err))
+		} else {
+			commonlogs.CtxDebugf(ctx, "grpc method=%s code=OK", info.FullMethod)
+		}
 		tracing.EndSpan(span, err)
 		return resp, err
 	}
@@ -27,7 +33,7 @@ func TraceUnaryServerInterceptor() grpc.UnaryServerInterceptor {
 // 创建 span 并将 traceID 和 traceparent 添加到请求元数据中
 func TraceUnaryClientInterceptor() grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req any, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-		ctx, span, traceID := tracing.StartSpan(ctx, "gRPC "+method, "", trace.WithSpanKind(trace.SpanKindClient))
+		ctx, span, traceID := tracing.StartSpan(ctx, "gRPC "+method, "", tracing.Client)
 		md, _ := metadata.FromOutgoingContext(ctx)
 		if md == nil {
 			md = metadata.MD{}

@@ -13,7 +13,6 @@ import (
 
 	commonlogs "github.com/Martindeeepdark/go-common/logs"
 	"github.com/gin-gonic/gin"
-	"go.opentelemetry.io/otel/trace"
 
 	"seckill-common/tracing"
 )
@@ -104,7 +103,7 @@ func TraceMiddleware() gin.HandlerFunc {
 		if route == "" {
 			route = "unmatched"
 		}
-		ctx, span, traceID := tracing.StartSpan(parent, "HTTP "+c.Request.Method+" "+route, incomingTraceID, trace.WithSpanKind(trace.SpanKindServer))
+		ctx, span, traceID := tracing.StartSpan(parent, "HTTP "+c.Request.Method+" "+route, incomingTraceID, tracing.Server)
 		c.Request = c.Request.WithContext(ctx)
 		c.Writer.Header().Set(tracing.HeaderTraceID, traceID)
 		c.Writer.Header().Set(tracing.HeaderRequestID, traceID)
