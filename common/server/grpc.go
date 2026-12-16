@@ -39,8 +39,10 @@ func NewGRPCServer(addr string, logger *slog.Logger, interceptors ...grpc.UnaryS
 			}),
 		),
 	}
-	for _, i := range interceptors {
-		opts = append(opts, kratosgrpc.UnaryInterceptor(i))
+	// kratos 的 UnaryInterceptor 是整体赋值（s.unaryInts = in），
+	// 循环里逐个调用会让最后一个覆盖前面的全部拦截器，必须一次性传入
+	if len(interceptors) > 0 {
+		opts = append(opts, kratosgrpc.UnaryInterceptor(interceptors...))
 	}
 	return &GRPCServer{
 		logger: logger,
