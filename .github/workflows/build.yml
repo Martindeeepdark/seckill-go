@@ -2,15 +2,14 @@ name: Build
 
 on:
   push:
-    branches: [ main ]
-    tags: [ 'v*' ]
+    branches: [ develop, test, main ]
     paths-ignore:
       - 'deploy/**'
       - 'docs/**'
       - '**.md'
       - '.github/**'
   pull_request:
-    branches: [ main ]
+    branches: [ develop, test, main ]
   workflow_dispatch:
     inputs:
       environment:
@@ -19,10 +18,11 @@ on:
         options: [ dev, test, prod ]
         default: dev
 
-# dev：main push；test：v* 标签；prod：手动 dispatch
+# 环境分支映射：develop=dev、test=test、main=prod；dispatch 用输入值选环境
 env:
-  NS: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (startsWith(github.ref, 'refs/tags/') && 'test' || 'dev') }}
-  TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('sha-{0}', github.sha) }}
+  NS: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || (github.ref_name == 'test' && 'test' || 'dev')) }}
+  TAG: sha-${{ github.sha }}
+  ENV_BRANCH: ${{ github.event_name == 'push' && github.ref_name || (inputs.environment == 'prod' && 'main' || (inputs.environment == 'test' && 'test' || 'develop')) }}
   REGISTRY: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com
 
 permissions:
@@ -141,34 +141,40 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
       with:
-        ref: main
+        ref: ${{ env.ENV_BRANCH }}
 
     - name: Install kustomize
       run: go install sigs.k8s.io/kustomize/kustomize/v5@v5.7.1
 
-    - name: Create overlay branch
-      run: git switch -c "ci/overlay-${NS}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-
-    - name: Pin overlay image tags
-      working-directory: deploy/overlays/${{ env.NS }}
-      run: |
-        for name in activity-service stock-service risk-service order-service \
-                   support-service seckill-gateway seckill-processor seckill-job; do
-          kustomize edit set image \
-            "seckill-${name}=${REGISTRY}/martindeep-${NS}/${name}:${TAG}"
-        done
-
-    - name: Commit overlay bump
+    - name: Bump overlay and merge to env branch
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        branch=$(git branch --show-current)
-        git add deploy/overlays/${NS}
-        if git diff --cached --quiet; then
-          echo "镜像标签无变化，跳过提交"
-          exit 0
-        fi
-        git commit -m "ci(deploy/${NS}): bump images to ${TAG}"
-        git switch main
-        git merge --no-ff --no-edit "$branch"
-        git push origin HEAD:main
+        work="ci/overlay-${NS}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        # 环境分支可能被并行推进：每轮从最新 tip 切工作分支打标签，
+        # merge --no-ff 合入（分支策略要求），推送被拒就整轮重来
+        for attempt in 1 2 3; do
+          git fetch origin "${ENV_BRANCH}"
+          git switch -C "$work" "origin/${ENV_BRANCH}"
+          cd deploy/overlays/${NS}
+          for name in activity-service stock-service risk-service order-service \
+                     support-service seckill-gateway seckill-processor seckill-job; do
+            kustomize edit set image \
+              "seckill-${name}=${REGISTRY}/martindeep-${NS}/${name}:${TAG}"
+          done
+          cd - >/dev/null
+          git add deploy/overlays/${NS}
+          if git diff --cached --quiet; then
+            echo "镜像标签无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "ci(deploy/${NS}): bump images to ${TAG}"
+          git switch -C "${ENV_BRANCH}" "origin/${ENV_BRANCH}"
+          git merge --no-ff --no-edit "$work"
+          if git push origin "HEAD:${ENV_BRANCH}"; then
+            exit 0
+          fi
+          echo "第 ${attempt} 次推送被拒（环境分支已被并行推进），重试"
+        done
+        echo "bump 推送失败" >&2
+        exit 1
