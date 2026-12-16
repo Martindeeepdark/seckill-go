@@ -125,7 +125,7 @@ func (q *Queries) GetCard(ctx context.Context, cardNo string) (TFreeCard, error)
 }
 
 const getPayment = `-- name: GetPayment :one
-SELECT id, payment_no, order_no, user_id, pay_amount, pay_channel, pay_status, transaction_no, paid_at, created_at, updated_at FROM t_payment WHERE order_no = $1
+SELECT id, payment_no, order_no, user_id, pay_amount, pay_channel, pay_status, transaction_no, paid_at, created_at, updated_at, subject, expire_at, prepay_id, nonce_str, time_stamp, sign FROM t_payment WHERE order_no = $1
 `
 
 func (q *Queries) GetPayment(ctx context.Context, orderNo string) (TPayment, error) {
@@ -143,12 +143,18 @@ func (q *Queries) GetPayment(ctx context.Context, orderNo string) (TPayment, err
 		&i.PaidAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Subject,
+		&i.ExpireAt,
+		&i.PrepayID,
+		&i.NonceStr,
+		&i.TimeStamp,
+		&i.Sign,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, username, phone, nickname, member_level, status, created_at, updated_at FROM t_user WHERE id = $1
+SELECT id, username, phone, nickname, member_level, status, created_at, updated_at, avatar FROM t_user WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (TUser, error) {
@@ -163,6 +169,7 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (TUser, error) {
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Avatar,
 	)
 	return i, err
 }

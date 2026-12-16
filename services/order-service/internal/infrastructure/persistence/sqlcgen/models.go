@@ -10,177 +10,324 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// 秒杀订单表（按 user_id HASH 分区，4 个分区）
 type SkOrder struct {
-	ID             int64              `json:"id"`
-	OrderNo        string             `json:"order_no"`
-	UserID         int64              `json:"user_id"`
-	ActivityNo     string             `json:"activity_no"`
-	SkuNo          string             `json:"sku_no"`
-	Quantity       int64              `json:"quantity"`
-	TotalAmount    int64              `json:"total_amount"`
-	DiscountAmount int64              `json:"discount_amount"`
-	PayAmount      int64              `json:"pay_amount"`
-	OrderStatus    string             `json:"order_status"`
-	PaidAt         pgtype.Timestamptz `json:"paid_at"`
-	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
-	TransactionNo  pgtype.Text        `json:"transaction_no"`
-	TraceID        pgtype.Text        `json:"trace_id"`
-	Remark         string             `json:"remark"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
-	IsDeleted      int16              `json:"is_deleted"`
+	// 订单主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（唯一，32 字符）
+	OrderNo string `json:"order_no"`
+	// 用户 ID（分区键）
+	UserID int64 `json:"user_id"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 总金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 优惠金额（单位：分）
+	DiscountAmount int64 `json:"discount_amount"`
+	// 实付金额（单位：分）
+	PayAmount int64 `json:"pay_amount"`
+	// 订单状态：PENDING_PAY（待支付）、PAID（已支付）、CLOSED（已关闭）
+	OrderStatus string `json:"order_status"`
+	// 支付时间
+	PaidAt pgtype.Timestamptz `json:"paid_at"`
+	// 关闭时间
+	ClosedAt pgtype.Timestamptz `json:"closed_at"`
+	// 支付交易号
+	TransactionNo pgtype.Text `json:"transaction_no"`
+	// 链路追踪 ID（用于幂等性保证）
+	TraceID pgtype.Text `json:"trace_id"`
+	// 备注信息
+	Remark string `json:"remark"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
+// 秒杀订单明细表（按 order_no HASH 分区，4 个分区）
 type SkOrderItem struct {
-	ID          int64     `json:"id"`
-	OrderNo     string    `json:"order_no"`
-	ActivityNo  string    `json:"activity_no"`
-	SkuNo       string    `json:"sku_no"`
-	ProductName string    `json:"product_name"`
-	Quantity    int64     `json:"quantity"`
-	Price       int64     `json:"price"`
-	TotalAmount int64     `json:"total_amount"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	IsDeleted   int16     `json:"is_deleted"`
+	// 明细主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（分区键）
+	OrderNo string `json:"order_no"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 商品名称
+	ProductName string `json:"product_name"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 单价（单位：分）
+	Price int64 `json:"price"`
+	// 小计金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderItemP0 struct {
-	ID          int64     `json:"id"`
-	OrderNo     string    `json:"order_no"`
-	ActivityNo  string    `json:"activity_no"`
-	SkuNo       string    `json:"sku_no"`
-	ProductName string    `json:"product_name"`
-	Quantity    int64     `json:"quantity"`
-	Price       int64     `json:"price"`
-	TotalAmount int64     `json:"total_amount"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	IsDeleted   int16     `json:"is_deleted"`
+	// 明细主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（分区键）
+	OrderNo string `json:"order_no"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 商品名称
+	ProductName string `json:"product_name"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 单价（单位：分）
+	Price int64 `json:"price"`
+	// 小计金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderItemP1 struct {
-	ID          int64     `json:"id"`
-	OrderNo     string    `json:"order_no"`
-	ActivityNo  string    `json:"activity_no"`
-	SkuNo       string    `json:"sku_no"`
-	ProductName string    `json:"product_name"`
-	Quantity    int64     `json:"quantity"`
-	Price       int64     `json:"price"`
-	TotalAmount int64     `json:"total_amount"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	IsDeleted   int16     `json:"is_deleted"`
+	// 明细主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（分区键）
+	OrderNo string `json:"order_no"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 商品名称
+	ProductName string `json:"product_name"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 单价（单位：分）
+	Price int64 `json:"price"`
+	// 小计金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderItemP2 struct {
-	ID          int64     `json:"id"`
-	OrderNo     string    `json:"order_no"`
-	ActivityNo  string    `json:"activity_no"`
-	SkuNo       string    `json:"sku_no"`
-	ProductName string    `json:"product_name"`
-	Quantity    int64     `json:"quantity"`
-	Price       int64     `json:"price"`
-	TotalAmount int64     `json:"total_amount"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	IsDeleted   int16     `json:"is_deleted"`
+	// 明细主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（分区键）
+	OrderNo string `json:"order_no"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 商品名称
+	ProductName string `json:"product_name"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 单价（单位：分）
+	Price int64 `json:"price"`
+	// 小计金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderItemP3 struct {
-	ID          int64     `json:"id"`
-	OrderNo     string    `json:"order_no"`
-	ActivityNo  string    `json:"activity_no"`
-	SkuNo       string    `json:"sku_no"`
-	ProductName string    `json:"product_name"`
-	Quantity    int64     `json:"quantity"`
-	Price       int64     `json:"price"`
-	TotalAmount int64     `json:"total_amount"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	IsDeleted   int16     `json:"is_deleted"`
+	// 明细主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（分区键）
+	OrderNo string `json:"order_no"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 商品名称
+	ProductName string `json:"product_name"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 单价（单位：分）
+	Price int64 `json:"price"`
+	// 小计金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderP0 struct {
-	ID             int64              `json:"id"`
-	OrderNo        string             `json:"order_no"`
-	UserID         int64              `json:"user_id"`
-	ActivityNo     string             `json:"activity_no"`
-	SkuNo          string             `json:"sku_no"`
-	Quantity       int64              `json:"quantity"`
-	TotalAmount    int64              `json:"total_amount"`
-	DiscountAmount int64              `json:"discount_amount"`
-	PayAmount      int64              `json:"pay_amount"`
-	OrderStatus    string             `json:"order_status"`
-	PaidAt         pgtype.Timestamptz `json:"paid_at"`
-	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
-	TransactionNo  pgtype.Text        `json:"transaction_no"`
-	TraceID        pgtype.Text        `json:"trace_id"`
-	Remark         string             `json:"remark"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
-	IsDeleted      int16              `json:"is_deleted"`
+	// 订单主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（唯一，32 字符）
+	OrderNo string `json:"order_no"`
+	// 用户 ID（分区键）
+	UserID int64 `json:"user_id"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 总金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 优惠金额（单位：分）
+	DiscountAmount int64 `json:"discount_amount"`
+	// 实付金额（单位：分）
+	PayAmount int64 `json:"pay_amount"`
+	// 订单状态：PENDING_PAY（待支付）、PAID（已支付）、CLOSED（已关闭）
+	OrderStatus string `json:"order_status"`
+	// 支付时间
+	PaidAt pgtype.Timestamptz `json:"paid_at"`
+	// 关闭时间
+	ClosedAt pgtype.Timestamptz `json:"closed_at"`
+	// 支付交易号
+	TransactionNo pgtype.Text `json:"transaction_no"`
+	// 链路追踪 ID（用于幂等性保证）
+	TraceID pgtype.Text `json:"trace_id"`
+	// 备注信息
+	Remark string `json:"remark"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderP1 struct {
-	ID             int64              `json:"id"`
-	OrderNo        string             `json:"order_no"`
-	UserID         int64              `json:"user_id"`
-	ActivityNo     string             `json:"activity_no"`
-	SkuNo          string             `json:"sku_no"`
-	Quantity       int64              `json:"quantity"`
-	TotalAmount    int64              `json:"total_amount"`
-	DiscountAmount int64              `json:"discount_amount"`
-	PayAmount      int64              `json:"pay_amount"`
-	OrderStatus    string             `json:"order_status"`
-	PaidAt         pgtype.Timestamptz `json:"paid_at"`
-	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
-	TransactionNo  pgtype.Text        `json:"transaction_no"`
-	TraceID        pgtype.Text        `json:"trace_id"`
-	Remark         string             `json:"remark"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
-	IsDeleted      int16              `json:"is_deleted"`
+	// 订单主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（唯一，32 字符）
+	OrderNo string `json:"order_no"`
+	// 用户 ID（分区键）
+	UserID int64 `json:"user_id"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 总金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 优惠金额（单位：分）
+	DiscountAmount int64 `json:"discount_amount"`
+	// 实付金额（单位：分）
+	PayAmount int64 `json:"pay_amount"`
+	// 订单状态：PENDING_PAY（待支付）、PAID（已支付）、CLOSED（已关闭）
+	OrderStatus string `json:"order_status"`
+	// 支付时间
+	PaidAt pgtype.Timestamptz `json:"paid_at"`
+	// 关闭时间
+	ClosedAt pgtype.Timestamptz `json:"closed_at"`
+	// 支付交易号
+	TransactionNo pgtype.Text `json:"transaction_no"`
+	// 链路追踪 ID（用于幂等性保证）
+	TraceID pgtype.Text `json:"trace_id"`
+	// 备注信息
+	Remark string `json:"remark"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderP2 struct {
-	ID             int64              `json:"id"`
-	OrderNo        string             `json:"order_no"`
-	UserID         int64              `json:"user_id"`
-	ActivityNo     string             `json:"activity_no"`
-	SkuNo          string             `json:"sku_no"`
-	Quantity       int64              `json:"quantity"`
-	TotalAmount    int64              `json:"total_amount"`
-	DiscountAmount int64              `json:"discount_amount"`
-	PayAmount      int64              `json:"pay_amount"`
-	OrderStatus    string             `json:"order_status"`
-	PaidAt         pgtype.Timestamptz `json:"paid_at"`
-	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
-	TransactionNo  pgtype.Text        `json:"transaction_no"`
-	TraceID        pgtype.Text        `json:"trace_id"`
-	Remark         string             `json:"remark"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
-	IsDeleted      int16              `json:"is_deleted"`
+	// 订单主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（唯一，32 字符）
+	OrderNo string `json:"order_no"`
+	// 用户 ID（分区键）
+	UserID int64 `json:"user_id"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 总金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 优惠金额（单位：分）
+	DiscountAmount int64 `json:"discount_amount"`
+	// 实付金额（单位：分）
+	PayAmount int64 `json:"pay_amount"`
+	// 订单状态：PENDING_PAY（待支付）、PAID（已支付）、CLOSED（已关闭）
+	OrderStatus string `json:"order_status"`
+	// 支付时间
+	PaidAt pgtype.Timestamptz `json:"paid_at"`
+	// 关闭时间
+	ClosedAt pgtype.Timestamptz `json:"closed_at"`
+	// 支付交易号
+	TransactionNo pgtype.Text `json:"transaction_no"`
+	// 链路追踪 ID（用于幂等性保证）
+	TraceID pgtype.Text `json:"trace_id"`
+	// 备注信息
+	Remark string `json:"remark"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }
 
 type SkOrderP3 struct {
-	ID             int64              `json:"id"`
-	OrderNo        string             `json:"order_no"`
-	UserID         int64              `json:"user_id"`
-	ActivityNo     string             `json:"activity_no"`
-	SkuNo          string             `json:"sku_no"`
-	Quantity       int64              `json:"quantity"`
-	TotalAmount    int64              `json:"total_amount"`
-	DiscountAmount int64              `json:"discount_amount"`
-	PayAmount      int64              `json:"pay_amount"`
-	OrderStatus    string             `json:"order_status"`
-	PaidAt         pgtype.Timestamptz `json:"paid_at"`
-	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
-	TransactionNo  pgtype.Text        `json:"transaction_no"`
-	TraceID        pgtype.Text        `json:"trace_id"`
-	Remark         string             `json:"remark"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
-	IsDeleted      int16              `json:"is_deleted"`
+	// 订单主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 订单编号（唯一，32 字符）
+	OrderNo string `json:"order_no"`
+	// 用户 ID（分区键）
+	UserID int64 `json:"user_id"`
+	// 活动编号
+	ActivityNo string `json:"activity_no"`
+	// SKU 编号
+	SkuNo string `json:"sku_no"`
+	// 购买数量
+	Quantity int64 `json:"quantity"`
+	// 总金额（单位：分）
+	TotalAmount int64 `json:"total_amount"`
+	// 优惠金额（单位：分）
+	DiscountAmount int64 `json:"discount_amount"`
+	// 实付金额（单位：分）
+	PayAmount int64 `json:"pay_amount"`
+	// 订单状态：PENDING_PAY（待支付）、PAID（已支付）、CLOSED（已关闭）
+	OrderStatus string `json:"order_status"`
+	// 支付时间
+	PaidAt pgtype.Timestamptz `json:"paid_at"`
+	// 关闭时间
+	ClosedAt pgtype.Timestamptz `json:"closed_at"`
+	// 支付交易号
+	TransactionNo pgtype.Text `json:"transaction_no"`
+	// 链路追踪 ID（用于幂等性保证）
+	TraceID pgtype.Text `json:"trace_id"`
+	// 备注信息
+	Remark string `json:"remark"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
+	// 软删除标识（0：未删除，1：已删除）
+	IsDeleted int16 `json:"is_deleted"`
 }

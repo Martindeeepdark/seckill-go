@@ -36,6 +36,12 @@ jobs:
     - name: Generate proto files
       run: make api
 
+    - name: Regenerate sqlc code
+      run: make sqlc
+
+    - name: Verify generated code matches schema
+      run: git diff --exit-code -- 'services/*/internal/infrastructure/persistence/sqlcgen'
+
     - name: Build services
       run: make build
 

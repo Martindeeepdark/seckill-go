@@ -10,42 +10,104 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// 免单卡信息表
 type TFreeCard struct {
-	ID          int64              `json:"id"`
-	CardNo      string             `json:"card_no"`
-	CardName    pgtype.Text        `json:"card_name"`
-	FaceValue   int64              `json:"face_value"`
-	UserID      pgtype.Int8        `json:"user_id"`
-	OrderNo     pgtype.Text        `json:"order_no"`
-	Status      int16              `json:"status"`
-	ValidDays   int32              `json:"valid_days"`
+	// 免单卡主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 免单卡卡号（唯一，32 字符）
+	CardNo string `json:"card_no"`
+	// 免单卡名称
+	CardName pgtype.Text `json:"card_name"`
+	// 面值（单位：分）
+	FaceValue int64 `json:"face_value"`
+	// 绑定用户 ID（NULL 表示未绑定）
+	UserID pgtype.Int8 `json:"user_id"`
+	// 使用的订单号（NULL 表示未使用）
+	OrderNo pgtype.Text `json:"order_no"`
+	// 卡状态：0（未激活）、1（已激活）、2（已使用）、3（已过期）
+	Status int16 `json:"status"`
+	// 有效天数（默认 365 天）
+	ValidDays int32 `json:"valid_days"`
+	// 激活时间
 	ActivatedAt pgtype.Timestamptz `json:"activated_at"`
-	ExpireAt    pgtype.Timestamptz `json:"expire_at"`
-	CreatedAt   time.Time          `json:"created_at"`
-	UpdatedAt   time.Time          `json:"updated_at"`
+	// 过期时间
+	ExpireAt pgtype.Timestamptz `json:"expire_at"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// 支付信息表
 type TPayment struct {
-	ID            int64              `json:"id"`
-	PaymentNo     string             `json:"payment_no"`
-	OrderNo       string             `json:"order_no"`
-	UserID        int64              `json:"user_id"`
-	PayAmount     int64              `json:"pay_amount"`
-	PayChannel    string             `json:"pay_channel"`
-	PayStatus     int16              `json:"pay_status"`
-	TransactionNo pgtype.Text        `json:"transaction_no"`
-	PaidAt        pgtype.Timestamptz `json:"paid_at"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
+	// 支付主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 支付单号（唯一，32 字符）
+	PaymentNo string `json:"payment_no"`
+	// 关联订单号
+	OrderNo string `json:"order_no"`
+	// 用户 ID
+	UserID int64 `json:"user_id"`
+	// 支付金额（单位：分）
+	PayAmount int64 `json:"pay_amount"`
+	// 支付渠道：MOCK（模拟支付）、ALIPAY（支付宝）、WECHAT（微信）等
+	PayChannel string `json:"pay_channel"`
+	// 支付状态：0（待支付）、1（已支付）、2（已取消）、3（已退款）
+	PayStatus int16 `json:"pay_status"`
+	// 第三方支付平台交易号
+	TransactionNo pgtype.Text `json:"transaction_no"`
+	// 支付完成时间
+	PaidAt pgtype.Timestamptz `json:"paid_at"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time          `json:"updated_at"`
+	Subject   pgtype.Text        `json:"subject"`
+	ExpireAt  pgtype.Timestamptz `json:"expire_at"`
+	PrepayID  pgtype.Text        `json:"prepay_id"`
+	NonceStr  pgtype.Text        `json:"nonce_str"`
+	TimeStamp pgtype.Text        `json:"time_stamp"`
+	Sign      pgtype.Text        `json:"sign"`
 }
 
+type TSyncedOrder struct {
+	ID             int64              `json:"id"`
+	OrderNo        string             `json:"order_no"`
+	UserID         int64              `json:"user_id"`
+	OrderSource    string             `json:"order_source"`
+	TotalAmount    int64              `json:"total_amount"`
+	DiscountAmount int64              `json:"discount_amount"`
+	PayAmount      int64              `json:"pay_amount"`
+	OrderStatus    int16              `json:"order_status"`
+	PaidAt         time.Time          `json:"paid_at"`
+	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
+	TransactionNo  pgtype.Text        `json:"transaction_no"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+}
+
+// 用户信息表
 type TUser struct {
-	ID          int64       `json:"id"`
-	Username    string      `json:"username"`
-	Phone       pgtype.Text `json:"phone"`
-	Nickname    pgtype.Text `json:"nickname"`
-	MemberLevel int16       `json:"member_level"`
-	Status      int16       `json:"status"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	// 用户主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 用户名（唯一，50 字符）
+	Username string `json:"username"`
+	// 手机号（唯一，20 字符）
+	Phone pgtype.Text `json:"phone"`
+	// 昵称（50 字符）
+	Nickname pgtype.Text `json:"nickname"`
+	// 会员等级：0（普通用户）、1（VIP1）、2（VIP2）等
+	MemberLevel int16 `json:"member_level"`
+	// 用户状态：0（正常）、1（冻结）
+	Status int16 `json:"status"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
+	// 更新时间
+	UpdatedAt time.Time   `json:"updated_at"`
+	Avatar    pgtype.Text `json:"avatar"`
+}
+
+type TestWallet struct {
+	UserID     int64 `json:"user_id"`
+	BalanceFen int64 `json:"balance_fen"`
 }

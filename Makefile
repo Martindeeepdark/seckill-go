@@ -19,7 +19,7 @@ else
 	API_PROTO_FILES=$(shell find api -name '*.proto')
 endif
 
-.PHONY: init api proto test build lint smoke smoke-setup smoke-func migrate docker-up docker-down \
+.PHONY: init api proto sqlc test build lint smoke smoke-setup smoke-func migrate docker-up docker-down \
         activity stock risk order support gateway processor job \
         bin docker-bin docker-build
 
@@ -35,6 +35,17 @@ proto api:
 		--go_out=paths=source_relative:. \
 		--go-grpc_out=paths=source_relative:. \
 		$(API_PROTO_FILES)
+
+# ── sqlc 生成 ───────────────────────────────────────────────
+SQLC_VERSION  ?= v1.31.1
+SQLC_SERVICES := services/activity-service services/order-service \
+                 services/risk-service services/support-service
+
+sqlc:
+	@for svc in $(SQLC_SERVICES); do \
+		echo "==> $$svc"; \
+		go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate -f $$svc/db/sqlc.yaml || exit 1; \
+	done
 
 # ── 测试 ────────────────────────────────────────────────────
 test:

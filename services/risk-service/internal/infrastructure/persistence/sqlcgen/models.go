@@ -10,12 +10,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// 风控记录表（记录用户行为风险评估）
 type SkRiskRecord struct {
-	ID          int64       `json:"id"`
-	UserID      int64       `json:"user_id"`
-	ActionType  string      `json:"action_type"`
-	RiskLevel   int16       `json:"risk_level"`
-	RequestIp   pgtype.Text `json:"request_ip"`
+	// 风控记录主键 ID（BIGSERIAL）
+	ID int64 `json:"id"`
+	// 用户 ID
+	UserID int64 `json:"user_id"`
+	// 行为类型：SECKILL（秒杀）、LOGIN（登录）、REGISTER（注册）等
+	ActionType string `json:"action_type"`
+	// 风险等级：0（正常）、1（低风险）、2（中风险）、3（高风险）
+	RiskLevel int16 `json:"risk_level"`
+	// 请求来源 IP 地址
+	RequestIp pgtype.Text `json:"request_ip"`
+	// 请求详细信息（JSON 格式）
 	RequestInfo pgtype.Text `json:"request_info"`
-	CreatedAt   time.Time   `json:"created_at"`
+	// 创建时间
+	CreatedAt time.Time `json:"created_at"`
 }
