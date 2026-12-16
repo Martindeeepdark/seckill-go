@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS sk_activity_product (
     is_deleted      SMALLINT        NOT NULL DEFAULT 0
 );
 
-CREATE INDEX idx_activity_product_activity_no ON sk_activity_product (activity_no);
+CREATE INDEX IF NOT EXISTS idx_activity_product_activity_no ON sk_activity_product (activity_no);
 
 COMMENT ON TABLE  sk_activity_product                IS 'product config per activity';
 COMMENT ON COLUMN sk_activity_product.discount_type   IS '0: none, 1: percent, 2: fixed price';
@@ -66,9 +66,9 @@ CREATE TABLE IF NOT EXISTS sk_activity_product_sku (
     CONSTRAINT uq_sku_no UNIQUE (sku_no)
 );
 
-CREATE INDEX idx_sku_activity_no ON sk_activity_product_sku (activity_no);
-CREATE INDEX idx_sku_product_id  ON sk_activity_product_sku (product_id);
-CREATE INDEX idx_sku_sku_no      ON sk_activity_product_sku (sku_no);
+CREATE INDEX IF NOT EXISTS idx_sku_activity_no ON sk_activity_product_sku (activity_no);
+CREATE INDEX IF NOT EXISTS idx_sku_product_id  ON sk_activity_product_sku (product_id);
+CREATE INDEX IF NOT EXISTS idx_sku_sku_no      ON sk_activity_product_sku (sku_no);
 
 COMMENT ON TABLE  sk_activity_product_sku                  IS 'SKU-level config (price, stock) per activity product';
 COMMENT ON COLUMN sk_activity_product_sku.discount_type     IS '0: none, 1: percent, 2: fixed price';
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS sk_product (
     CONSTRAINT uq_product_sku_no UNIQUE (sku_no)
 );
 
-CREATE INDEX idx_product_activity_no ON sk_product (activity_no);
+CREATE INDEX IF NOT EXISTS idx_product_activity_no ON sk_product (activity_no);
 
 COMMENT ON TABLE  sk_product                  IS 'runtime product state generated when activity goes live';
 COMMENT ON COLUMN sk_product.seckill_price     IS 'final seckill price in cents';
