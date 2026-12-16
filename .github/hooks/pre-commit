@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+case "$(git branch --show-current)" in
+    develop|test|main)
+        if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            echo "禁止直接提交到环境分支。请先创建工作分支，再通过 git merge --no-ff 或 PR 合入。" >&2
+            exit 1
+        fi
+        ;;
+esac
