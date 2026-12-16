@@ -89,22 +89,53 @@ jobs:
     #     go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
     #     make lint
 
+  # 计算本次变更影响哪些服务：只动某个服务目录就只发它；
+  # 公共层（common/api/Makefile/Dockerfile/workflow）变更或手动触发则全量
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.filter.outputs.matrix }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Filter changed services
+      id: filter
+      run: |
+        ALL='["activity-service","stock-service","risk-service","order-service","support-service","seckill-gateway","seckill-processor","seckill-job"]'
+        BEFORE='${{ github.event.before }}'
+        if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+          echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        FILES=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" || true)
+        GLOBAL=0
+        if echo "$FILES" | grep -qE '^(common/|api/|Makefile|Dockerfile|go\.work|\.github/workflows/build\.yml)'; then
+          GLOBAL=1
+          echo "公共层变更，全量发布"
+        fi
+        OUT="["; FIRST=1
+        for name in activity-service stock-service risk-service order-service \
+                   support-service seckill-gateway seckill-processor seckill-job; do
+          if [ "$GLOBAL" = 1 ] || echo "$FILES" | grep -q "^services/$name/"; then
+            [ "$FIRST" = 0 ] && OUT="$OUT,"
+            OUT="$OUT\"$name\""; FIRST=0
+          fi
+        done
+        OUT="$OUT]"
+        echo "受影响服务: $OUT"
+        echo "matrix=$OUT" >> "$GITHUB_OUTPUT"
+
   publish:
-    needs: build
-    if: github.event_name != 'pull_request'
+    needs: [build, changes]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        service:
-          - activity-service
-          - stock-service
-          - risk-service
-          - order-service
-          - support-service
-          - seckill-gateway
-          - seckill-processor
-          - seckill-job
+        service: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -134,8 +165,8 @@ jobs:
         cache-to: type=gha,mode=min,scope=${{ matrix.service }}
 
   bump-overlay:
-    needs: publish
-    if: github.event_name != 'pull_request'
+    needs: [changes, publish]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
@@ -151,14 +182,15 @@ jobs:
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         work="ci/overlay-${NS}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        # 只回写本轮实际构建的服务，没动的服务保持原标签、不触发滚动
+        CHANGED=$(echo '${{ needs.changes.outputs.matrix }}' | jq -r '.[]')
         # 环境分支可能被并行推进：每轮从最新 tip 切工作分支打标签，
         # merge --no-ff 合入（分支策略要求），推送被拒就整轮重来
         for attempt in 1 2 3; do
           git fetch origin "${ENV_BRANCH}"
           git switch -C "$work" "origin/${ENV_BRANCH}"
           cd deploy/overlays/${NS}
-          for name in activity-service stock-service risk-service order-service \
-                     support-service seckill-gateway seckill-processor seckill-job; do
+          for name in $CHANGED; do
             kustomize edit set image \
               "seckill-${name}=${REGISTRY}/martindeep-${NS}/${name}:${TAG}"
           done
