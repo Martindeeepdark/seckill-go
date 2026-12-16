@@ -26,7 +26,7 @@ func NewStockAppService(repo repository.StockRepository, bus eventbus.Bus) *Stoc
 	}
 }
 
-// ReserveStock 扣减库存
+// ReserveStock 扣减库存：校验命令 → Redis Lua 原子扣减 → 发布库存变更事件
 func (s *StockAppService) ReserveStock(ctx context.Context, cmd ReserveStockCommand) error {
 	// 1. 验证命令
 	if err := cmd.Validate(); err != nil {
