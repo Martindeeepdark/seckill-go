@@ -10,7 +10,7 @@ until pg_isready -h "$PGHOST" -U "$PGUSER" -t 3 -q; do
 done
 echo "[migrate] postgres is ready"
 
-psql -f /migrate/init-databases.sql
+psql -f /scripts/init-databases.sql
 
 apply() {
   svc=$1
