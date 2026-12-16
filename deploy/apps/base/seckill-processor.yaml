@@ -1,0 +1,26 @@
+# 下单消费者：不监听端口，从 NATS 拉单处理
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seckill-processor
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: seckill-processor
+  template:
+    metadata:
+      labels:
+        app: seckill-processor
+    spec:
+      containers:
+        - name: seckill-processor
+          image: seckill-seckill-processor
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi

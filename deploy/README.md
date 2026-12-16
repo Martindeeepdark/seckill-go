@@ -1,0 +1,107 @@
+# 部署目录
+
+Kustomize base + overlays 结构，由 ArgoCD 从本仓库直接拉取并同步到家里 NAS 的 k3s 集群。
+
+## 目录结构
+
+```text
+deploy/
+├── infra/base/        # 基础设施：postgres / redis / nats / etcd
+├── apps/base/         # 八个业务服务 + 数据库迁移 Job + Ingress
+└── overlays/          # 三套环境，只差命名空间和镜像地址
+    ├── dev/
+    ├── test/
+    └── prod/
+```
+
+服务配置沿用各服务 `configs/config.docker.yaml`（构建时打进镜像），里面用裸主机名
+`redis / etcd / nats / postgres` 访问基础设施——k8s 侧把同名 Service 建在同一命名空间，
+配置无需改动即可生效。
+
+## 发布流水线
+
+```mermaid
+flowchart LR
+    A[git push main] --> B[GitHub Actions<br/>构建+测试]
+    B --> C[8 个服务镜像<br/>推送到 ACR martindeep-dev]
+    C --> D[回写 overlays/dev<br/>镜像标签并提交]
+    D --> E[ArgoCD 检测到变更<br/>自动同步]
+    E --> F[db-migrate Job<br/>建库+灌迁移]
+    F --> G[k3s 滚动更新<br/>dev 命名空间]
+```
+
+环境与触发方式的对应：
+
+| 环境 | 命名空间 | ACR 命名空间 | 触发 |
+|---|---|---|---|
+| dev | dev | martindeep-dev | push 到 main，镜像标签 `sha-<commit>` |
+| test | test | martindeep-test | 打 `v*` 标签，镜像标签为 tag 名 |
+| prod | prod | martindeep-prod | 手动 workflow_dispatch 选 environment=prod |
+
+本地渲染校验（configMapGenerator 引用了仓库内 base 目录之外的迁移文件，需要放开限制）：
+
+```bash
+go run sigs.k8s.io/kustomize/kustomize/v5@v5.7.1 build \
+  --load-restrictor LoadRestrictionsNone deploy/overlays/dev
+```
+
+ArgoCD 侧需要同样的设置（argocd-cm 里 `kustomize.buildOptions: --load-restrictor LoadRestrictionsNone`）。
+
+## 数据库迁移
+
+`apps/base/migrate-job.yaml` 是 ArgoCD Sync hook，每次同步前跑一遍：先幂等建库
+（init-databases.sql），再按服务灌迁移（只执行 `-- +migrate Down` 之前的 Up 部分，与
+scripts/run-migrations.sh 规则一致）。迁移 SQL 通过 configMapGenerator 直接引用
+`services/*/db/migrations/` 的文件，**新增迁移文件时要在 `apps/base/kustomization.yaml`
+登记**（configMapGenerator 不支持通配符）。stock-service 当前没有迁移文件。
+
+## ArgoCD 接入
+
+每个环境一个 Application，指向本仓库（公开仓库，无需凭证）：
+
+```bash
+kubectl apply -n argocd -f - <<'EOF'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: seckill-dev
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Martindeeepdark/seckill-go
+    targetRevision: main
+    path: deploy/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+EOF
+```
+
+test / prod 环境把 name 和 path 换掉即可。
+
+## 私有镜像拉取
+
+ACR 仓库默认私有，k3s 侧在 `/etc/rancher/k3s/registries.yaml` 配置凭证（集群全局生效，
+无需每个命名空间建 imagePullSecret）：
+
+```yaml
+auths:
+  crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com:
+    username: Martindeep
+    password: <ACR 访问凭证里的固定密码>
+```
+
+写入后重启 k3s（`sudo systemctl restart k3s`）。
+
+## GitHub Actions 所需 secrets
+
+仓库 Settings → Secrets and variables → Actions：
+
+- `ACR_USERNAME`：ACR 用户名（Martindeep）
+- `ACR_PASSWORD`：ACR 访问凭证固定密码

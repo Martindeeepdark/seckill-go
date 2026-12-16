@@ -16,6 +16,7 @@ openspec
 !README.md
 
 # Build artifacts
+build
 *.exe
 *.test
 

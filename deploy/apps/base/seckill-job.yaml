@@ -1,0 +1,26 @@
+# 定时任务：不监听端口，关单/超时处理
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seckill-job
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: seckill-job
+  template:
+    metadata:
+      labels:
+        app: seckill-job
+    spec:
+      containers:
+        - name: seckill-job
+          image: seckill-seckill-job
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
