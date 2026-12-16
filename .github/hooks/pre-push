@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+reject() {
+    echo "$*" >&2
+    exit 1
+}
+
+while read -r source new target old; do
+    case "$target" in refs/heads/*) ;; *) continue ;; esac
+    branch=${target#refs/heads/}
+    case "$branch" in
+        develop|test|main)
+            git cat-file -e "$old^{commit}" 2>/dev/null &&
+                git merge-base --is-ancestor "$old" "$new" ||
+                reject "禁止创建、删除或强推环境分支。请先 fetch 并确认远端基线。"
+            direct=$(git rev-list --first-parent --max-parents=1 -1 "$old..$new")
+            [ -z "$direct" ] || reject "$branch 包含直接提交 $direct，请在环境分支执行 git merge --no-ff 合入工作分支。"
+            ;;
+    esac
+
+    case "$new" in *[!0]*) ;; *) continue ;; esac
+    # Also catch fast-forward merges, which skip pre-merge-commit.
+    for env in develop test; do
+        [ "$env" != "$branch" ] || continue
+        case "$source" in
+            "refs/heads/$env"|"refs/remotes/$1/$env") reject "禁止从 $env 推送到 $branch。" ;;
+        esac
+        for ref in "refs/heads/$env" "refs/remotes/$1/$env"; do
+            tip=$(git rev-parse --verify -q "$ref") || continue
+            git merge-base --is-ancestor "$tip" "$new" || continue
+            git merge-base --is-ancestor "$tip" "$old" 2>/dev/null && continue
+            git merge-base --is-ancestor "$tip" "refs/remotes/$1/main" 2>/dev/null && continue
+            reject "$branch 引入了 $ref 的分支提交，请使用原工作分支或 main。"
+        done
+    done
+done

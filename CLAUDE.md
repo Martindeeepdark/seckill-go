@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+开始改动或提交 PR 前，必须遵守 [AGENTS.md](AGENTS.md) 中的分支规则和 PR 正文检查流程。
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Build & Run Commands

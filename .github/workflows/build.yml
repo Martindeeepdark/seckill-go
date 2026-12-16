@@ -67,6 +67,9 @@ jobs:
     - name: Verify generated code matches schema
       run: git diff --exit-code -- 'services/*/internal/infrastructure/persistence/sqlcgen'
 
+    - name: Download module dependencies
+      run: make deps
+
     - name: Build services
       run: make build
 
@@ -137,9 +140,14 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        ref: main
 
     - name: Install kustomize
       run: go install sigs.k8s.io/kustomize/kustomize/v5@v5.7.1
+
+    - name: Create overlay branch
+      run: git switch -c "ci/overlay-${NS}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
     - name: Pin overlay image tags
       working-directory: deploy/overlays/${{ env.NS }}
@@ -154,10 +162,13 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        branch=$(git branch --show-current)
         git add deploy/overlays/${NS}
         if git diff --cached --quiet; then
           echo "镜像标签无变化，跳过提交"
           exit 0
         fi
         git commit -m "ci(deploy/${NS}): bump images to ${TAG}"
+        git switch main
+        git merge --no-ff --no-edit "$branch"
         git push origin HEAD:main
