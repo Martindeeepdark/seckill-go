@@ -60,6 +60,17 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
+    # 域名走内网 DNS（*.home.arpa → CoreDNS），IP 直连走下面无 host 的规则
+    - host: dev-seckill.home.arpa
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: seckill-gateway
+                port:
+                  number: 8080
     - http:
         paths:
           - path: /api
