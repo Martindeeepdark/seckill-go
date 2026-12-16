@@ -2,7 +2,7 @@ name: PR policy
 
 # Use trusted validation code only. Never check out or run the PR head here.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions: {}
@@ -38,7 +38,11 @@ jobs:
   draft:
     name: Return invalid PR to draft
     needs: validate
-    if: failure() && needs.validate.outputs.invalid == 'true' && !github.event.pull_request.draft
+    # Fork PRs have a read-only token. Keep their failed check without requesting writes.
+    if: >-
+      failure() && needs.validate.outputs.invalid == 'true' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write

@@ -33,6 +33,6 @@ git push origin develop
 python3 .github/scripts/check-pr.py --head "$(git branch --show-current)" --body-file /tmp/pr.md
 ```
 
-GitHub Actions 在创建、重开、编辑、更新提交或标记待审时检查正文和来源。违规 PR 会尝试转为草稿，修正并通过检查后需重新标记 Ready for review。正文检查验证格式与非空内容，测试真实性仍需审查。
+GitHub Actions 在创建、重开、编辑、更新提交或标记待审时检查正文和来源。同仓库的违规 PR 会尝试转为草稿，来自 fork 的 PR 仅报告检查失败。草稿修正并通过检查后需重新标记 Ready for review。正文检查验证格式与非空内容，测试真实性仍需审查。
 
 本地钩子检查直接提交、常见的违规合并来源及推送历史。推送前请先 fetch。Git 提交不记录可靠的来源分支名，已删除或已移动的分支无法总是还原。未安装钩子的客户端不受本地检查约束。GitHub 自动转草稿依赖 Actions 写入 PR 的权限，检查执行前存在时间窗口。为保留本地合并后推送的方式，不启用强制所有改动走 PR 的规则。
