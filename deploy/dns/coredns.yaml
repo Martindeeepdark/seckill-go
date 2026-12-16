@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-corefile
+data:
+  Corefile: |
+    home.arpa:53 {
+        file /zones/db.home.arpa
+        log
+        errors
+    }
+    .:53 {
+        refuse
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-zone
+data:
+  db.home.arpa: |
+    $TTL 60
+    @     IN SOA ns.home.arpa. hostmaster.home.arpa. (
+              2026121601 ; serial
+              3600       ; refresh
+              600        ; retry
+              86400      ; expire
+              60 )       ; minimum
+          IN NS  ns.home.arpa.
+    ns    IN A   100.71.141.91
+    @     IN A   100.71.141.91
+    *     IN A   100.71.141.91
