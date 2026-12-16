@@ -4,13 +4,11 @@ metadata:
   name: coredns-corefile
 data:
   Corefile: |
+    # 只声明 home.arpa 这一个 zone：本域应答，其余域 CoreDNS 默认回 REFUSED
     home.arpa:53 {
         file /zones/db.home.arpa
         log
         errors
-    }
-    .:53 {
-        refuse
     }
 ---
 apiVersion: v1
