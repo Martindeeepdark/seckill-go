@@ -24,7 +24,7 @@ images:
   newTag: sha-8e3bb19446a7826a02e2ee120b44752de1e1b6a3
 - name: seckill-stock-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/stock-service
-  newTag: sha-8e3bb19446a7826a02e2ee120b44752de1e1b6a3
+  newTag: sha-f1abc6293d894dacf4ca2f6635ce4f291ee3d334
 - name: seckill-support-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/support-service
   newTag: sha-8e3bb19446a7826a02e2ee120b44752de1e1b6a3
