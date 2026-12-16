@@ -47,19 +47,15 @@ sqlc:
 		go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate -f $$svc/db/sqlc.yaml || exit 1; \
 	done
 
-# ── 测试 ────────────────────────────────────────────────────
-test:
-	@for mod in $(ALL_MODULES); do \
-		echo "==> $$mod"; \
-		(cd $$mod && go test -count=1 ./...); \
-	done
+# ── 测试 / 编译 ──────────────────────────────────────────────
+# 各模块互相独立，用 xargs 并行跑；机器核少可以 make JOBS=4 覆盖
+JOBS ?= 8
 
-# ── 编译 ────────────────────────────────────────────────────
+test:
+	@printf '%s\n' $(ALL_MODULES) | xargs -P $(JOBS) -I MODULE sh -c 'echo "==> MODULE"; (cd MODULE && go test -count=1 ./...)'
+
 build:
-	@for mod in $(ALL_MODULES); do \
-		echo "==> $$mod"; \
-		(cd $$mod && go mod tidy && go build ./...); \
-	done
+	@printf '%s\n' $(ALL_MODULES) | xargs -P $(JOBS) -I MODULE sh -c 'echo "==> MODULE"; (cd MODULE && go mod tidy && go build ./...)'
 
 # ── Lint ─────────────────────────────────────────────────────
 lint:
