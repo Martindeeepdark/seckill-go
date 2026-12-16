@@ -6,13 +6,19 @@ Kustomize base + overlays 结构，由 ArgoCD 从本仓库直接拉取并同步�
 
 ```text
 deploy/
-├── infra/base/        # 基础设施：postgres / redis / nats / etcd
-├── apps/base/         # 八个业务服务 + 数据库迁移 Job + Ingress
-└── overlays/          # 三套环境，只差命名空间和镜像地址
+├── infra/                 # 基础设施（独立 ArgoCD 应用，如 infra-dev）
+│   ├── base/              # postgres / redis / nats / etcd
+│   └── overlays/          # dev / test / prod，只差命名空间
+├── apps/base/             # 八个业务服务 + 数据库迁移 Job + Ingress
+└── overlays/              # 业务应用的三套环境（命名空间 + 镜像地址）
     ├── dev/
     ├── test/
     └── prod/
 ```
+
+基建和业务各一个 Application（infra-dev + seckill-dev），升级中间件不会触发业务应用
+重建，各自同步各自的。要加新中间件（比如 nacos）：往 `infra/base/` 丢一个 yaml 并在
+其 kustomization.yaml 登记，再给三个 overlay 同步即可。
 
 服务配置沿用各服务 `configs/config.docker.yaml`（构建时打进镜像），里面用裸主机名
 `redis / etcd / nats / postgres` 访问基础设施——k8s 侧把同名 Service 建在同一命名空间，
@@ -59,10 +65,31 @@ scripts/run-migrations.sh 规则一致）。迁移 SQL 通过 configMapGenerator
 
 ## ArgoCD 接入
 
-每个环境一个 Application，指向本仓库（公开仓库，无需凭证），dev 跟踪 develop 分支：
+每个环境两个 Application：infra-dev 管中间件，seckill-dev 管业务，都指向本仓库
+（公开仓库，无需凭证），dev 跟踪 develop 分支：
 
 ```bash
 kubectl apply -n argocd -f - <<'EOF'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: infra-dev
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Martindeeepdark/seckill-go
+    targetRevision: develop
+    path: deploy/infra/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
