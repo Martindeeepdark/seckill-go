@@ -26,6 +26,8 @@ spec:
       labels:
         app: support-service
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: support-service
           image: seckill-support-service

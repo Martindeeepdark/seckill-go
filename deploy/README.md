@@ -87,17 +87,19 @@ test / prod 环境把 name 和 path 换掉即可。
 
 ## 私有镜像拉取
 
-ACR 仓库默认私有，k3s 侧在 `/etc/rancher/k3s/registries.yaml` 配置凭证（集群全局生效，
-无需每个命名空间建 imagePullSecret）：
+ACR 仓库默认私有，八个业务 Deployment 的 pod 模板里都引用了 `imagePullSecrets:
+acr-cred`（见 apps/base/*.yaml）。这个 Secret 含 ACR 凭证，不进仓库，在每个命名空间
+手工创建一次：
 
-```yaml
-auths:
-  crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com:
-    username: Martindeep
-    password: <ACR 访问凭证里的固定密码>
+```bash
+kubectl -n dev create secret docker-registry acr-cred \
+  --docker-server=crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com \
+  --docker-username=Martindeep \
+  --docker-password=<ACR 访问凭证里的固定密码>
 ```
 
-写入后重启 k3s（`sudo systemctl restart k3s`）。
+test / prod 命名空间启用时同样各建一份。基础设施镜像（postgres/redis/nats/etcd）来自
+公共仓库，不需要凭证。
 
 ## GitHub Actions 所需 secrets
 

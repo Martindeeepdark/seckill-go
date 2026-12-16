@@ -27,6 +27,8 @@ spec:
       labels:
         app: seckill-gateway
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: seckill-gateway
           image: seckill-seckill-gateway

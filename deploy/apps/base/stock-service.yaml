@@ -26,6 +26,8 @@ spec:
       labels:
         app: stock-service
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: stock-service
           image: seckill-stock-service

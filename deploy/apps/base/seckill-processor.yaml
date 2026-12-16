@@ -13,6 +13,8 @@ spec:
       labels:
         app: seckill-processor
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: seckill-processor
           image: seckill-seckill-processor

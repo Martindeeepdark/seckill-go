@@ -26,6 +26,8 @@ spec:
       labels:
         app: activity-service
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: activity-service
           image: seckill-activity-service

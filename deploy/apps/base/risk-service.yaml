@@ -26,6 +26,8 @@ spec:
       labels:
         app: risk-service
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: risk-service
           image: seckill-risk-service

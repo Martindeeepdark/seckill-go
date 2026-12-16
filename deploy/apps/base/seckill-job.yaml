@@ -13,6 +13,8 @@ spec:
       labels:
         app: seckill-job
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: seckill-job
           image: seckill-seckill-job

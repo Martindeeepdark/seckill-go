@@ -26,6 +26,8 @@ spec:
       labels:
         app: order-service
     spec:
+      imagePullSecrets:
+        - name: acr-cred
       containers:
         - name: order-service
           image: seckill-order-service
