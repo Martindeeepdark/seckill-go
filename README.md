@@ -1,5 +1,7 @@
 # Go 秒杀微服务
 
+[环境分支与 PR 规范](docs/branch-policy.md)
+
 [体验移动商城、邮箱验证码和测试钱包](docs/storefront.md) · 在当前分支执行 `bash scripts/store-up.sh`。
 
 基于 DDD 和微服务边界拆分的 Go 秒杀系统。

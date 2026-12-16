@@ -1,0 +1,56 @@
+name: PR policy
+
+# Use trusted validation code only. Never check out or run the PR head here.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: PR description and source
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      invalid: ${{ steps.policy.outputs.invalid }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Check PR description and source branch
+        id: policy
+        run: |
+          status=0
+          python3 .github/scripts/check-pr.py || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "invalid=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+  draft:
+    name: Return invalid PR to draft
+    needs: validate
+    if: failure() && needs.validate.outputs.invalid == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Mark as draft until the description and source are valid
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+        run: |
+          gh api graphql -F id="$PR_ID" -f query='
+            mutation($id: ID!) {
+              convertPullRequestToDraft(input: {pullRequestId: $id}) {
+                pullRequest { isDraft }
+              }
+            }'

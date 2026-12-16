@@ -19,7 +19,7 @@ else
 	API_PROTO_FILES=$(shell find api -name '*.proto')
 endif
 
-.PHONY: init api proto sqlc test build lint smoke smoke-setup smoke-func migrate docker-up docker-down \
+.PHONY: init api proto sqlc deps test build lint smoke smoke-setup smoke-func migrate docker-up docker-down \
         activity stock risk order support gateway processor job \
         bin docker-bin docker-build
 
@@ -50,6 +50,15 @@ sqlc:
 # ── 测试 / 编译 ──────────────────────────────────────────────
 # 各模块互相独立，用 xargs 并行跑；机器核少可以 make JOBS=4 覆盖
 JOBS ?= 8
+
+# 依赖预下载：串行填满模块缓存。并行跑多个 go 命令时，
+# 冷缓存下会同时对同一 vcs 裸仓库 git fetch 解析 pseudo-version，
+# 撞出 "shallow file has changed since we read it"
+deps:
+	@for mod in $(ALL_MODULES); do \
+		echo "==> $$mod"; \
+		(cd $$mod && go mod download); \
+	done
 
 test:
 	@printf '%s\n' $(ALL_MODULES) | xargs -P $(JOBS) -I MODULE sh -c 'echo "==> MODULE"; (cd MODULE && go test -count=1 ./...)'

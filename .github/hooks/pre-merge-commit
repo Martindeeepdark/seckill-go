@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+case "${GIT_REFLOG_ACTION:-}" in
+    'merge develop'|'merge test'|'merge origin/develop'|'merge origin/test')
+        echo "禁止将 develop 或 test 合入其他分支。请合入原工作分支或 main。" >&2
+        exit 1
+        ;;
+esac
