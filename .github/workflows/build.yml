@@ -178,3 +178,27 @@ jobs:
         done
         echo "bump 推送失败" >&2
         exit 1
+
+  notify:
+    needs: [build, publish, bump-overlay]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+    - name: 推送飞书通知
+      env:
+        FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+      run: |
+        build_result="${{ needs.build.result }}"
+        publish_result="${{ needs.publish.result }}"
+        bump_result="${{ needs.bump-overlay.result }}"
+        if [ "$build_result" != "success" ] || { [ "$publish_result" != "success" ] && [ "$publish_result" != "skipped" ]; } || { [ "$bump_result" != "success" ] && [ "$bump_result" != "skipped" ]; }; then
+          icon="❌"; label="失败"
+        else
+          icon="✅"; label="成功"
+        fi
+        text="${icon} Github Action 流水线${label} ${NS} 环境
+        提交 ${GITHUB_SHA:0:7} · 镜像 ${TAG}
+        ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+        curl -sS -o /dev/null -X POST "$FEISHU_WEBHOOK" \
+          -H 'Content-Type: application/json' \
+          -d "$(jq -n --arg t "$text" '{msg_type:"text",content:{text:$t}}')"
