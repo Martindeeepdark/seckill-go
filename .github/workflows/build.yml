@@ -121,6 +121,8 @@ jobs:
       with:
         context: .
         platforms: linux/amd64
+        # ACR 个人版不支持 OCI attestation 清单，必须关掉 provenance
+        provenance: false
         build-args: |
           SERVICE=${{ matrix.service }}
         push: true
