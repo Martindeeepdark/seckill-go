@@ -88,10 +88,13 @@ func (s *HTTPServer) Start() error {
 func RequestLogger() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
+		// 收尾放 defer：handler panic 时请求日志也不能丢（此时状态码是 gin.Recovery 兜底前的值）
+		defer func() {
+			ctx := c.Request.Context()
+			commonlogs.CtxInfof(ctx, "http request method=%s path=%s status=%d elapsed=%s",
+				c.Request.Method, c.Request.URL.Path, c.Writer.Status(), time.Since(start).String())
+		}()
 		c.Next()
-		ctx := c.Request.Context()
-		commonlogs.CtxInfof(ctx, "http request method=%s path=%s status=%d elapsed=%s",
-			c.Request.Method, c.Request.URL.Path, c.Writer.Status(), time.Since(start).String())
 	}
 }
 
@@ -111,15 +114,21 @@ func TraceMiddleware() gin.HandlerFunc {
 			c.Writer.Header().Set(tracing.HeaderTraceParent, traceParent)
 		}
 		c.Set(tracing.TraceIDKey, traceID)
+		// 收尾放 defer：panic 时 span 也要以失败结束，再原样上抛交给 gin.Recovery 兜底 500
+		defer func() {
+			if r := recover(); r != nil {
+				tracing.EndSpan(span, fmt.Errorf("http panic: %v", r))
+				panic(r)
+			}
+			switch {
+			case len(c.Errors) > 0:
+				tracing.EndSpan(span, c.Errors.Last())
+			case c.Writer.Status() >= 500:
+				tracing.EndSpan(span, fmt.Errorf("HTTP %d", c.Writer.Status()))
+			default:
+				tracing.EndSpan(span, nil)
+			}
+		}()
 		c.Next()
-		if len(c.Errors) > 0 {
-			tracing.EndSpan(span, c.Errors.Last())
-			return
-		}
-		if c.Writer.Status() >= 500 {
-			tracing.EndSpan(span, fmt.Errorf("HTTP %d", c.Writer.Status()))
-			return
-		}
-		tracing.EndSpan(span, nil)
 	}
 }
