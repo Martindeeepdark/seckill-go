@@ -22,9 +22,9 @@ deploy/
 
 ```mermaid
 flowchart LR
-    A[git push main] --> B[GitHub Actions<br/>构建+测试]
+    A[工作分支合入 main] --> B[GitHub Actions<br/>构建+测试]
     B --> C[8 个服务镜像<br/>推送到 ACR martindeep-dev]
-    C --> D[回写 overlays/dev<br/>镜像标签并提交]
+    C --> D[在独立分支更新 overlays/dev<br/>镜像标签并合入 main]
     D --> E[ArgoCD 检测到变更<br/>自动同步]
     E --> F[db-migrate Job<br/>建库+灌迁移]
     F --> G[k3s 滚动更新<br/>dev 命名空间]
@@ -34,7 +34,7 @@ flowchart LR
 
 | 环境 | 命名空间 | ACR 命名空间 | 触发 |
 |---|---|---|---|
-| dev | dev | martindeep-dev | push 到 main，镜像标签 `sha-<commit>` |
+| dev | dev | martindeep-dev | 代码合入 main，镜像标签 `sha-<commit>` |
 | test | test | martindeep-test | 打 `v*` 标签，镜像标签为 tag 名 |
 | prod | prod | martindeep-prod | 手动 workflow_dispatch 选 environment=prod |
 
