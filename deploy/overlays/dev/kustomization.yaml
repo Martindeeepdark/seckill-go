@@ -7,25 +7,25 @@ resources:
 images:
 - name: seckill-activity-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/activity-service
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-order-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/order-service
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-risk-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/risk-service
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-seckill-gateway
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/seckill-gateway
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-seckill-job
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/seckill-job
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-seckill-processor
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/seckill-processor
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-stock-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/stock-service
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
 - name: seckill-support-service
   newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-dev/support-service
-  newTag: sha-565720e41a1d7faea69333c0b08b01998ef0f1a8
+  newTag: sha-ec11a9b24958a734d5a4be62fdae295761f3c039
