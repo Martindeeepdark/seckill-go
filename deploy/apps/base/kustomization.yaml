@@ -1,5 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+# 迁移相关的 ConfigMap 必须和 wave -1 的 db-migrate hook 同波次，否则挂载时还没创建
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 resources:
   - activity-service.yaml
   - stock-service.yaml
