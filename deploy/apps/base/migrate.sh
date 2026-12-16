@@ -5,7 +5,7 @@ set -eu
 # 规则与 scripts/run-migrations.sh 一致：只执行 Up 部分（-- +migrate Down 之前），可重复执行
 
 echo "[migrate] waiting for postgres..."
-until pg_isready -h "$PGHOST" -U "$PGUSER" -q; do
+until pg_isready -h "$PGHOST" -U "$PGUSER" -t 3 -q; do
   sleep 2
 done
 echo "[migrate] postgres is ready"

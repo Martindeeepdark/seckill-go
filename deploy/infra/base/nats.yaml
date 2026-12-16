@@ -5,6 +5,8 @@ metadata:
   name: nats
   labels:
     app: nats
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   selector:
     app: nats

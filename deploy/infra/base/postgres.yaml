@@ -5,6 +5,8 @@ metadata:
   name: postgres
   labels:
     app: postgres
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
 spec:
   selector:
     app: postgres

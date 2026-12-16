@@ -5,6 +5,8 @@ metadata:
   name: etcd
   labels:
     app: etcd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   selector:
     app: etcd

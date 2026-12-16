@@ -5,6 +5,8 @@ metadata:
   name: redis
   labels:
     app: redis
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   selector:
     app: redis
