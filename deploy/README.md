@@ -22,21 +22,23 @@ deploy/
 
 ```mermaid
 flowchart LR
-    A[工作分支合入 main] --> B[GitHub Actions<br/>构建+测试]
+    A[工作分支合入 develop] --> B[GitHub Actions<br/>构建+测试]
     B --> C[8 个服务镜像<br/>推送到 ACR martindeep-dev]
-    C --> D[在独立分支更新 overlays/dev<br/>镜像标签并合入 main]
+    C --> D[在独立分支更新 overlays/dev 标签<br/>merge --no-ff 合回 develop]
     D --> E[ArgoCD 检测到变更<br/>自动同步]
     E --> F[db-migrate Job<br/>建库+灌迁移]
     F --> G[k3s 滚动更新<br/>dev 命名空间]
 ```
 
-环境与触发方式的对应：
+环境与分支的对应（改动一律走工作分支合入环境分支）：
 
-| 环境 | 命名空间 | ACR 命名空间 | 触发 |
+| 环境 | 命名空间 | ACR 命名空间 | 环境分支 |
 |---|---|---|---|
-| dev | dev | martindeep-dev | 代码合入 main，镜像标签 `sha-<commit>` |
-| test | test | martindeep-test | 打 `v*` 标签，镜像标签为 tag 名 |
-| prod | prod | martindeep-prod | 手动 workflow_dispatch 选 environment=prod |
+| dev | dev | martindeep-dev | develop |
+| test | test | martindeep-test | test |
+| prod | prod | martindeep-prod | main |
+
+镜像标签统一为 `sha-<commit>`；也可以在 Actions 页面 workflow_dispatch 手动指定环境。
 
 本地渲染校验（configMapGenerator 引用了仓库内 base 目录之外的迁移文件，需要放开限制）：
 
@@ -57,7 +59,7 @@ scripts/run-migrations.sh 规则一致）。迁移 SQL 通过 configMapGenerator
 
 ## ArgoCD 接入
 
-每个环境一个 Application，指向本仓库（公开仓库，无需凭证）：
+每个环境一个 Application，指向本仓库（公开仓库，无需凭证），dev 跟踪 develop 分支：
 
 ```bash
 kubectl apply -n argocd -f - <<'EOF'
@@ -69,7 +71,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/Martindeeepdark/seckill-go
-    targetRevision: main
+    targetRevision: develop
     path: deploy/overlays/dev
   destination:
     server: https://kubernetes.default.svc
@@ -83,7 +85,7 @@ spec:
 EOF
 ```
 
-test / prod 环境把 name 和 path 换掉即可。
+test / prod 环境把 name、path、targetRevision 换成对应的（test / main）即可。
 
 ## 私有镜像拉取
 
