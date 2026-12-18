@@ -2,30 +2,30 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: prod
 resources:
-  - ../../infra/base
-  - ../../apps/base
+- ../../infra/base
+- ../../apps/base
 images:
-  - name: seckill-activity-service
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/activity-service
-    newTag: latest
-  - name: seckill-stock-service
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/stock-service
-    newTag: latest
-  - name: seckill-risk-service
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/risk-service
-    newTag: latest
-  - name: seckill-order-service
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/order-service
-    newTag: latest
-  - name: seckill-support-service
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/support-service
-    newTag: latest
-  - name: seckill-seckill-gateway
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/seckill-gateway
-    newTag: latest
-  - name: seckill-seckill-processor
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/seckill-processor
-    newTag: latest
-  - name: seckill-seckill-job
-    newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/seckill-job
-    newTag: latest
+- name: seckill-activity-service
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/activity-service
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-order-service
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/order-service
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-risk-service
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/risk-service
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-seckill-gateway
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/seckill-gateway
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-seckill-job
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/seckill-job
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-seckill-processor
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/seckill-processor
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-stock-service
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/stock-service
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
+- name: seckill-support-service
+  newName: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com/martindeep-prod/support-service
+  newTag: sha-e4d2805b112eef9ebef30cb200334da4fc39ecbe
