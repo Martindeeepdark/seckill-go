@@ -183,8 +183,6 @@ jobs:
 
     - name: Sync migrations and bump image tags
       run: |
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         # 迁移 SQL 同步进部署仓并重建登记（kustomization + migrate-job）
         ./scripts/sync-deploy.sh deploy
         # 只回写本轮实际构建的服务，没动的服务保持原标签、不触发滚动
@@ -198,6 +196,8 @@ jobs:
     - name: Commit and push deploy repo
       run: |
         cd deploy
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git add -A
         if git diff --cached --quiet; then
           echo "部署仓无变化，跳过提交"
