@@ -4,7 +4,6 @@ on:
   push:
     branches: [ develop, test, main ]
     paths-ignore:
-      - 'deploy/**'
       - 'docs/**'
       - '**.md'
       - '.github/**'
@@ -22,8 +21,8 @@ on:
 env:
   NS: ${{ github.event_name == 'workflow_dispatch' && inputs.environment || (github.ref_name == 'main' && 'prod' || (github.ref_name == 'test' && 'test' || 'dev')) }}
   TAG: sha-${{ github.sha }}
-  ENV_BRANCH: ${{ github.event_name == 'push' && github.ref_name || (inputs.environment == 'prod' && 'main' || (inputs.environment == 'test' && 'test' || 'develop')) }}
   REGISTRY: crpi-9l667k73ul010x9p.cn-beijing.personal.cr.aliyuncs.com
+  DEPLOY_REPO: Martindeeepdark/deploy
 
 permissions:
   contents: write
@@ -164,55 +163,59 @@ jobs:
         cache-from: type=gha,scope=${{ matrix.service }}
         cache-to: type=gha,mode=min,scope=${{ matrix.service }}
 
-  bump-overlay:
+  bump-deploy:
     needs: [changes, publish]
     if: github.event_name != 'pull_request' && needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+
+    - name: Checkout deploy repo
+      uses: actions/checkout@v4
       with:
-        ref: ${{ env.ENV_BRANCH }}
+        repository: ${{ env.DEPLOY_REPO }}
+        token: ${{ secrets.DEPLOY_TOKEN }}
+        path: deploy
 
     - name: Install kustomize
       run: go install sigs.k8s.io/kustomize/kustomize/v5@v5.7.1
 
-    - name: Bump overlay and merge to env branch
+    - name: Sync migrations and bump image tags
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        work="ci/overlay-${NS}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        # 迁移 SQL 同步进部署仓并重建登记（kustomization + migrate-job）
+        ./scripts/sync-deploy.sh deploy
         # 只回写本轮实际构建的服务，没动的服务保持原标签、不触发滚动
         CHANGED=$(echo '${{ needs.changes.outputs.matrix }}' | jq -r '.[]')
-        # 环境分支可能被并行推进：每轮从最新 tip 切工作分支打标签，
-        # merge --no-ff 合入（分支策略要求），推送被拒就整轮重来
-        for attempt in 1 2 3; do
-          git fetch origin "${ENV_BRANCH}"
-          git switch -C "$work" "origin/${ENV_BRANCH}"
-          cd deploy/overlays/${NS}
-          for name in $CHANGED; do
-            kustomize edit set image \
-              "seckill-${name}=${REGISTRY}/martindeep-${NS}/${name}:${TAG}"
-          done
-          cd - >/dev/null
-          git add deploy/overlays/${NS}
-          if git diff --cached --quiet; then
-            echo "镜像标签无变化，跳过提交"
-            exit 0
-          fi
-          git commit -m "ci(deploy/${NS}): bump images to ${TAG}"
-          git switch -C "${ENV_BRANCH}" "origin/${ENV_BRANCH}"
-          git merge --no-ff --no-edit "$work"
-          if git push origin "HEAD:${ENV_BRANCH}"; then
-            exit 0
-          fi
-          echo "第 ${attempt} 次推送被拒（环境分支已被并行推进），重试"
+        cd deploy/seckill/apps/overlays/${NS}
+        for name in $CHANGED; do
+          kustomize edit set image \
+            "seckill-${name}=${REGISTRY}/martindeep-${NS}/${name}:${TAG}"
         done
-        echo "bump 推送失败" >&2
+
+    - name: Commit and push deploy repo
+      run: |
+        cd deploy
+        git add -A
+        if git diff --cached --quiet; then
+          echo "部署仓无变化，跳过提交"
+          exit 0
+        fi
+        git commit -m "ci(${NS}): bump images to ${TAG}"
+        # 多环境流水线可能并行推 main：被拒就 rebase 重试
+        for attempt in 1 2 3; do
+          if git pull --rebase origin main && git push origin main; then
+            exit 0
+          fi
+          echo "第 ${attempt} 次推送被拒（main 已被并行推进），重试"
+        done
+        echo "部署仓推送失败" >&2
         exit 1
 
   notify:
-    needs: [build, publish, bump-overlay]
+    needs: [build, publish, bump-deploy]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -222,7 +225,7 @@ jobs:
       run: |
         build_result="${{ needs.build.result }}"
         publish_result="${{ needs.publish.result }}"
-        bump_result="${{ needs.bump-overlay.result }}"
+        bump_result="${{ needs.bump-deploy.result }}"
         if [ "$build_result" != "success" ] || { [ "$publish_result" != "success" ] && [ "$publish_result" != "skipped" ]; } || { [ "$bump_result" != "success" ] && [ "$bump_result" != "skipped" ]; }; then
           icon="❌"; label="失败"
         else
